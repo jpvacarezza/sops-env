@@ -831,7 +831,7 @@ function renderCellMenu(state, row, { columns, colors }) {
   const options = editor ? optionsOf(state, row) : [];
   const labels = options.map(
     (value, index) =>
-      `${index === state.menu.pick ? '❯' : ' '} ${index + 1}) ${value}`,
+      `${value === state.menu.original ? '❯' : ' '} ${index + 1}) ${value}`,
   );
   const shown = editor && options.length === 0 ? `${state.menu.draft}▏` : '';
   let longest = Math.max(title.length, status.length);

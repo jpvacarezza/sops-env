@@ -493,10 +493,9 @@ function reduceEditor(state, key, focusSlot) {
     const digit = key.name === 'char' ? Number(key.char) : 0;
 
     if (key.name === 'enter') return commit(options[pick]);
-    // Past the last option the arrow leaves the list for the actions.
-    if (key.name === 'down') {
-      return pick === options.length - 1 ? focusSlot(1) : picked(pick + 1);
-    }
+    // The list stops at both ends; Tab is what leaves it.
+    if (key.name === 'down')
+      return picked(Math.min(options.length - 1, pick + 1));
     if (key.name === 'up') return picked(Math.max(0, pick - 1));
     if (Number.isInteger(digit) && digit >= 1 && digit <= options.length) {
       return picked(digit - 1);
