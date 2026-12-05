@@ -177,7 +177,9 @@ export function readValue(
             const next = selected + (key.name === 'down' ? 1 : -1);
             selected = Math.min(count - 1, Math.max(0, next));
             // Back to the first option's row, then repaint the whole list.
-            output.write(`\u001B[${count - 1}A\r\u001B[J${drawChoice()}`);
+            // A cursor-up of zero rows is read as one, so a single option skips it.
+            const up = count > 1 ? `\u001B[${count - 1}A` : '';
+            output.write(`${up}\r\u001B[J${drawChoice()}`);
           }
           continue;
         }

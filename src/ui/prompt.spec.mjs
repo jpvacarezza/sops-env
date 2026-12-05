@@ -264,6 +264,16 @@ describe('readValue', () => {
       );
     });
 
+    // A cursor-up of zero rows is read as one, which erased the prompt line.
+    it('does not move the cursor when there is a single option', async () => {
+      const tty = fakeTty([DOWN, UP, '\r']);
+
+      await expect(
+        readValue('> ', { kind: 'choice', options: ['only'] }, tty),
+      ).resolves.toBe('only');
+      expect(tty.written).not.toContain(`${ESC}[0A`);
+    });
+
     it('ignores letters and out-of-range digits', async () => {
       await expect(
         readValue('> ', BOOLEAN, fakeTty(['x', '0', '3', '1'])),

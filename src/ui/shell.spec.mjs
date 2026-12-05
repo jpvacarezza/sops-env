@@ -2386,6 +2386,16 @@ describe('typed values in the cell menu', () => {
     });
   });
 
+  it('drops a refusal notice as soon as the reader types again', () => {
+    const empty = press(prompt({ kind: 'text' }), 'enter').state;
+    expect(empty.menu.notice).toBe(CELL_NOTICE.empty);
+    expect(chars(empty, 'a').state.menu.notice).toBe(CELL_NOTICE.typeValue);
+
+    const partial = press(type(prompt(INTEGER), '-'), 'enter').state;
+    expect(partial.menu.notice).toBe(CELL_NOTICE.badNumber);
+    expect(chars(partial, '7').state.menu.notice).toBe(CELL_NOTICE.typeNumber);
+  });
+
   it('refuses to start when the apps disagree on the type', () => {
     const conflicted = {
       ...start(),

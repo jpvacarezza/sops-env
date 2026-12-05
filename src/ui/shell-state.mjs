@@ -460,9 +460,12 @@ function closeDraft(menu) {
 function reduceDraft(state, key) {
   const { draft } = state.menu;
   const { input } = inputOf(state);
-  const setDraft = (next, notice) => ({
+  // Typing again drops a refusal: the notice goes back to the kind's own prompt.
+  const prompting =
+    input.kind === 'number' ? CELL_NOTICE.typeNumber : CELL_NOTICE.typeValue;
+  const setDraft = (next, notice = prompting) => ({
     ...state,
-    menu: { ...state.menu, draft: next, notice: notice ?? state.menu.notice },
+    menu: { ...state.menu, draft: next, notice },
   });
   const write = (value) => ({
     state: { ...state, menu: closeDraft(state.menu) },
