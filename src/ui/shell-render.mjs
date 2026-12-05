@@ -10,7 +10,7 @@ import {
   SEVERITY_RANK,
   destinations,
   isComplete,
-  isPrompting,
+  hasEditor,
   selectedIndex,
   selectedRow,
   visibleRows,
@@ -825,14 +825,15 @@ function renderCellMenu(state, row, { columns, colors }) {
     ? CELL_STATUS.set
     : CELL_STATUS.unset;
   const notice = state.menu.notice;
-  const prompting = isPrompting(state.menu);
+  const editor = hasEditor(state.menu);
+  const inEditor = editor && state.menu.focus === 'editor';
   // What is typed is shown as typed. A choice shows its options instead.
-  const options = optionsOf(state, row);
+  const options = editor ? optionsOf(state, row) : [];
   const labels = options.map(
     (value, index) =>
       `${index === state.menu.pick ? '❯' : ' '} ${index + 1}) ${value}`,
   );
-  const shown = prompting && options.length === 0 ? state.menu.draft : '';
+  const shown = editor && options.length === 0 ? `${state.menu.draft}▏` : '';
   let longest = Math.max(title.length, status.length);
   if (notice) longest = Math.max(longest, notice.length);
   longest = Math.max(
@@ -875,13 +876,13 @@ function renderCellMenu(state, row, { columns, colors }) {
     `│${inset(status)}│`,
     empty,
     ...(notice ? [`│${inset(notice)}│`] : []),
-    ...(prompting && options.length > 0
-      ? labels.map((label, index) => option(label, index === state.menu.pick))
-      : []),
-    ...(prompting && options.length === 0 ? [`│${inset(shown || ' ')}│`] : []),
-    ...(notice || prompting ? [empty] : []),
+    ...labels.map((label, index) =>
+      option(label, inEditor && index === state.menu.pick),
+    ),
+    ...(editor && options.length === 0 ? [option(shown, inEditor)] : []),
+    ...(notice || editor ? [empty] : []),
     ...CELL_ACTIONS.map((action, index) =>
-      option(action.label, index === state.menu.selected),
+      option(action.label, !inEditor && index === state.menu.selected),
     ),
     empty,
     `└${rule}┘`,
@@ -903,12 +904,14 @@ function hints(state, pane, columns) {
   const showing = pane.side > 0;
 
   if (state.menu) {
-    if (isPrompting(state.menu)) {
+    if (!hasEditor(state.menu))
+      return '↑↓ choose · ⏎ confirm · esc back · q quit';
+    if (state.menu.focus === 'editor') {
       return optionsOf(state, selectedRow(state)).length > 0
-        ? '↑↓ pick · its number · ⏎ save · esc cancel'
-        : 'type the value · ⏎ save · esc cancel';
+        ? '↑↓ pick · its number · ⏎ save · tab actions · esc back'
+        : 'type the value · ⏎ save · tab actions · esc back';
     }
-    return '↑↓ choose · ⏎ confirm · esc back · q quit';
+    return '↑↓ choose · ⏎ confirm · tab editor · esc back · q quit';
   }
   // The panel below comes first: once it is open, "the pane does not fit" is no
   // longer the useful thing to say — the reader already did what that message asks.
@@ -922,10 +925,10 @@ function hints(state, pane, columns) {
     );
   }
   if (state.pane === 'detail' && showing) {
-    return '↑↓ environment · ← back to the grid · ⏎ cell menu · c hide the values · q quit';
+    return '↑↓ environment · ← back to the grid · ⏎ edit the value · c hide the values · q quit';
   }
   if (showing) {
-    return '↑↓ move · → the pane, then ⏎ for the cell menu · v values · c compare · e errors · s sync · q quit';
+    return '↑↓ move · ⏎ or → the pane · v values · c compare · e errors · s sync · q quit';
   }
 
   // Value mode: the pane is hidden and `⏎` reaches the detail below instead.
