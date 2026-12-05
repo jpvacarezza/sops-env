@@ -4,11 +4,11 @@
  * This file is the loop and nothing else: it paints what `shell.mjs` renders,
  * reads a key, and performs the effect the reducer asked for. Every effect is
  * carried out by code that already existed and is already tested —
- * `writeAcrossEnvironments`, `offerSync`, `readHidden`. The
+ * `writeAcrossEnvironments`, `offerSync`, `readValue`. The
  * grid is one more caller of the write path, not a second write path.
  *
  * Raw mode is handed back before anything that reads input its own way. A key
- * reader holding raw mode while `readHidden` or `ask` also wants it is two things
+ * reader holding raw mode while `readValue` or `ask` also wants it is two things
  * fighting over one stream, and the visible symptom is a prompt that eats
  * keystrokes — so the reader is closed and reopened around each of those.
  */
@@ -23,7 +23,7 @@ import { buildMatrix, countBySeverity } from '../model/matrix.mjs';
 import { assertTypeConsistent } from '../model/input-kind.mjs';
 import { destinationFor } from '../model/sync-plan.mjs';
 import { secretsFilePath } from '../store/paths.mjs';
-import { ask, parseConfirm, parseMultiChoice, readHidden } from './prompt.mjs';
+import { ask, parseConfirm, parseMultiChoice, readValue } from './prompt.mjs';
 import { createScreen, fitBlock } from './screen.mjs';
 import {
   assertCleanSecrets,
@@ -109,7 +109,7 @@ export function load(ctx, { environments, withFingerprints }) {
  */
 async function editRow(ctx, row, environments, { screen, environment }) {
   // First, so a shared variable the apps disagree on stops before anything is asked.
-  assertTypeConsistent(ctx, readDeclarations(ctx), row);
+  const input = assertTypeConsistent(ctx, readDeclarations(ctx), row);
 
   screen.write('\n');
   screen.write(`  ${row.scope}.${row.key}\n`);
@@ -134,7 +134,10 @@ async function editRow(ctx, row, environments, { screen, environment }) {
 
   const values = {};
   for (const environment of chosen) {
-    values[environment] = await readHidden(`  value for ${environment} > `);
+    values[environment] = await readValue(
+      `  value for ${environment} > `,
+      input,
+    );
     if (values[environment] === '') {
       throw new Error(
         'An empty value and an unset variable mean different things to the ' +

@@ -39,7 +39,7 @@ const CSI_KEYS = {
  *
  * `prompt.mjs` had a regex that *discarded* escape sequences, because a secret
  * has no use for an arrow key. This is the same parser reading them instead, and
- * `readHidden` now shares it: two things that almost agree about what terminal
+ * `readValue` now shares it: two things that almost agree about what terminal
  * input means is one more than this needs.
  *
  * Anything unrecognised is dropped rather than guessed at. A half-read sequence
