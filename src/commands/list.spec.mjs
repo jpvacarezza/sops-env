@@ -254,6 +254,7 @@ describe('readDeclarations', () => {
     expect(api.PROXY_HOPS).toEqual({
       presence: 'default',
       defaultLiteral: 'false',
+      input: { kind: 'text' },
     });
   });
 });

@@ -237,7 +237,7 @@ Generate it from your model so it cannot drift: `z.toJSONSchema(EnvSchema)` with
 - Values leave a process only as fingerprints or behind a closure; `list`, `check`, `audit` and dry-run print names.
 - Presence is read from ciphertext without an age key.
 - Fingerprints are HMAC with a per-run random salt, eight hex chars.
-- A value is never an argument to `sops-env`: stdin or a masked prompt. It reaches `sops set` on the child's stdin (`--value-stdin`).
+- A value is never an argument to `sops-env`: stdin or the interactive prompt, which echoes what is typed. It reaches `sops set` on the child's stdin (`--value-stdin`).
 - A platform error is printed with every synced value replaced by `<redacted>`, capped at 500 characters.
 - `set` and `unset` write per cell: three changed lines per edit.
 - No runtime dependencies, pinned by a test.

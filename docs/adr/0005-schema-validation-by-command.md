@@ -26,8 +26,11 @@ An app's `schema` has two independent, optional parts.
   whole protocol: `0` valid, `78` (`EX_CONFIG`) could not run, anything else
   invalid. The runner never learns what language the command is written in.
 - **`keys`** is a JSON Schema document, read with `JSON.parse` for `properties`,
-  `required` and `default` only. It declares names and presence. It is never
-  used to judge a value.
+  `required`, `default`, and (since 2026-12-05) `type` and `enum`. It declares
+  names and presence, and shapes the value prompt: a boolean or enum is picked
+  from a list, a number takes digits only. It is never used to judge a value, and
+  a shared variable whose apps declare different types is refused by `set` and
+  reported by `audit`.
 
 The tool does not validate values itself. The only authority on whether an
 environment is valid is the app's own code, run as it runs at boot. A JSON

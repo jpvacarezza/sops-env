@@ -122,8 +122,13 @@ const tall = (overrides = {}) => ({
   ...overrides,
 });
 
-const press = (state, name, char) => reduce(state, { name, char });
-const chars = (state, char) => reduce(state, { name: 'char', char });
+// What the console's lookup would give the editor: `local` holds a value.
+const READ = (row, environment) =>
+  environment === 'local' ? 'old' : undefined;
+const press = (state, name, char) =>
+  reduce(state, { name, char }, { read: READ });
+const chars = (state, char) =>
+  reduce(state, { name: 'char', char }, { read: READ });
 /** The pane's `need` for this state's rows, so tests do not hard-code a floor. */
 const paneNeed = (state) =>
   split({
@@ -343,124 +348,140 @@ describe('the errors filter', () => {
 describe('opening and editing', () => {
   const inPane = () => press(start(), 'right').state;
 
-  it('opens the cell menu from the pane, defaulting to set', () => {
+  it('opens the modal from the pane with the current value in the editor', () => {
     const { state, effect } = press(inPane(), 'enter');
 
     expect(effect).toBeNull();
     expect(state.menu).toEqual({
+      focus: 'editor',
       selected: 0,
       notice: null,
-      draft: null,
+      draft: 'old',
+      original: 'old',
     });
     expect(CELL_ACTIONS.map((action) => action.label)).toEqual([
-      'Set value',
       'Clear value',
       'Copy value',
     ]);
   });
 
-  it('asks for the value inside the menu when set is confirmed', () => {
-    const opened = press(inPane(), 'enter').state;
-    const { effect, state } = press(opened, 'enter');
+  it('opens on an empty editor when the cell is not set', () => {
+    const { state } = press(press(inPane(), 'down').state, 'enter');
 
-    expect(effect).toBeNull();
-    expect(state.menu).toEqual({
-      selected: 0,
-      notice: CELL_NOTICE.typeValue,
+    expect(state.menu).toMatchObject({
+      focus: 'editor',
       draft: '',
+      original: null,
     });
   });
 
-  it('writes the focused environment once the value is typed', () => {
-    const prompting = press(press(inPane(), 'enter').state, 'enter').state;
-    const typed = chars(prompting, 's').state;
-    const { effect, state } = press(typed, 'enter');
+  it('has no editor when the environment has no readable value', () => {
+    const { state } = reduce(inPane(), { name: 'enter' });
 
-    expect(state.menu).toMatchObject({ selected: 0, draft: null });
+    expect(state.menu).toMatchObject({
+      focus: 'actions',
+      draft: null,
+      notice: CELL_NOTICE.unreadable,
+    });
+  });
+
+  it('writes the focused environment with what was typed on Enter', () => {
+    const opened = press(inPane(), 'enter').state;
+    const typed = chars(opened, 's').state;
+    const { effect } = press(typed, 'enter');
+
+    expect(typed.menu.draft).toBe('olds');
     expect(effect).toMatchObject({
       kind: 'write',
       row: { key: 'A_REQ' },
       environment: 'local',
-      value: 's',
+      value: 'olds',
     });
   });
 
+  it('closes without writing when Enter finds the value as it opened', () => {
+    const { state, effect } = press(press(inPane(), 'enter').state, 'enter');
+
+    expect(effect).toBeNull();
+    expect(state.menu).toBeNull();
+  });
+
   it('keeps the value case and spaces, and does not quit on q while typing', () => {
-    const prompting = press(press(inPane(), 'enter').state, 'enter').state;
+    const opened = press(press(inPane(), 'down').state, 'enter').state;
     const typed = press(
-      chars(chars(prompting, 'q').state, 'Q').state,
+      chars(chars(opened, 'q').state, 'Q').state,
       'space',
       ' ',
     ).state;
 
-    expect(chars(prompting, 'q').effect).toBeNull();
+    expect(chars(opened, 'q').effect).toBeNull();
     expect(typed.menu.draft).toBe('qQ ');
   });
 
-  it('refuses an empty value without leaving the prompt', () => {
-    const prompting = press(press(inPane(), 'enter').state, 'enter').state;
-    const { effect, state } = press(prompting, 'enter');
+  it('refuses an empty value without leaving the editor', () => {
+    const opened = press(press(inPane(), 'down').state, 'enter').state;
+    const { effect, state } = press(opened, 'enter');
 
     expect(effect).toBeNull();
-    expect(state.menu).toEqual({
-      selected: 0,
+    expect(state.menu).toMatchObject({
+      focus: 'editor',
       notice: CELL_NOTICE.empty,
       draft: '',
     });
   });
 
-  it('returns to the menu without writing when the prompt is escaped', () => {
-    const prompting = press(press(inPane(), 'enter').state, 'enter').state;
-    const typed = chars(prompting, 'x').state;
+  it('closes on escape without writing, whatever was typed', () => {
+    const typed = chars(press(inPane(), 'enter').state, 'x').state;
     const { effect, state } = press(typed, 'escape');
 
     expect(effect).toBeNull();
-    expect(state.menu).toEqual({
-      selected: 0,
-      notice: null,
-      draft: null,
-    });
+    expect(state.menu).toBeNull();
+    expect(state.pane).toBe('detail');
   });
 
-  it('clears on the second option and copies on the third', () => {
+  it('walks the editor and the actions as one list, stopping at both ends', () => {
     const opened = press(inPane(), 'enter').state;
+    const onClear = press(opened, 'down').state;
+    const onCopy = press(onClear, 'down').state;
 
-    const cleared = press(press(opened, 'down').state, 'enter');
+    expect(onClear.menu).toMatchObject({ focus: 'actions', selected: 0 });
+    expect(onCopy.menu).toMatchObject({ focus: 'actions', selected: 1 });
+    expect(press(onCopy, 'down').state.menu).toMatchObject({ selected: 1 });
+    expect(press(onCopy, 'up').state.menu).toMatchObject({ selected: 0 });
+    expect(press(onClear, 'up').state.menu.focus).toBe('editor');
+    expect(press(opened, 'up').state.menu.focus).toBe('editor');
+  });
+
+  it('cycles through the editor and the actions with Tab', () => {
+    const opened = press(inPane(), 'enter').state;
+    const onClear = press(opened, 'tab').state;
+    const onCopy = press(onClear, 'tab').state;
+
+    expect(onClear.menu).toMatchObject({ focus: 'actions', selected: 0 });
+    expect(onCopy.menu).toMatchObject({ focus: 'actions', selected: 1 });
+    expect(press(onCopy, 'tab').state.menu.focus).toBe('editor');
+  });
+
+  it('clears on the first action and copies on the second', () => {
+    const onClear = press(press(inPane(), 'enter').state, 'tab').state;
+
+    const cleared = press(onClear, 'enter');
     expect(cleared.effect).toMatchObject({
       kind: 'unset',
       environment: 'local',
     });
-    expect(cleared.state.menu).toMatchObject({ selected: 1 });
 
-    const copied = press(
-      press(press(opened, 'down').state, 'down').state,
-      'enter',
-    );
-    expect(copied.effect).toMatchObject({
-      kind: 'copy',
-      environment: 'local',
-    });
-    expect(copied.state.menu).toMatchObject({ selected: 2 });
+    const copied = press(press(onClear, 'down').state, 'enter');
+    expect(copied.effect).toMatchObject({ kind: 'copy', environment: 'local' });
+    expect(copied.state.menu).toMatchObject({ focus: 'actions', selected: 1 });
   });
 
-  it('keeps the menu open when the cell is empty, instead of writing below', () => {
-    const onStaging = press(inPane(), 'down').state;
-    const opened = press(onStaging, 'enter').state;
+  it('keeps the modal open when the cell is empty, instead of writing below', () => {
+    const opened = press(press(inPane(), 'down').state, 'enter').state;
+    const onClear = press(opened, 'tab').state;
 
-    expect(press(press(opened, 'down').state, 'enter')).toEqual({
-      state: expect.objectContaining({
-        menu: expect.objectContaining({ selected: 1 }),
-      }),
-      effect: null,
-    });
-    expect(
-      press(press(press(opened, 'down').state, 'down').state, 'enter'),
-    ).toEqual({
-      state: expect.objectContaining({
-        menu: expect.objectContaining({ selected: 2 }),
-      }),
-      effect: null,
-    });
+    expect(press(onClear, 'enter')).toEqual({ state: onClear, effect: null });
+    expect(press(press(onClear, 'down').state, 'enter').effect).toBeNull();
   });
 
   it('names the environment the pane cursor is on, not the first one', () => {
@@ -471,36 +492,27 @@ describe('opening and editing', () => {
     expect(effect.environment).toBe('staging');
   });
 
-  it('closes the menu on escape without writing', () => {
-    const opened = press(inPane(), 'enter').state;
-    const { state, effect } = press(opened, 'escape');
-
-    expect(effect).toBeNull();
-    expect(state.menu).toBeNull();
-    expect(state.pane).toBe('detail');
-  });
-
-  it('does not move the pane cursor while the menu is open', () => {
+  it('does not move the pane cursor while the modal is open', () => {
     const opened = press(inPane(), 'enter').state;
 
     expect(press(opened, 'down').state.cursor).toBe(0);
-    expect(press(opened, 'down').state.menu.selected).toBe(1);
   });
 
   // It used to open a second copy of what the pane is already showing. Unused, but
   // not silent: a key that does nothing without saying so is worse than one that
   // was never bound.
-  it('does nothing from the grid, and says where ⏎ works', () => {
-    const { state, effect } = press(start(), 'enter');
+  it('jumps from the grid into the pane at the first environment on Enter', () => {
+    const moved = press(start({ cursor: 1 }), 'enter');
 
-    expect(effect).toBeNull();
-    expect(state.detail).toBe(false);
-    expect(state.menu).toBeNull();
-    expect(state.message).toMatch(/→ into the pane/);
+    expect(moved.effect).toBeNull();
+    expect(moved.state).toMatchObject({
+      pane: 'detail',
+      cursor: 0,
+      menu: null,
+    });
+    expect(press(moved.state, 'left').state.pane).toBe('grid');
   });
 
-  // With no pane — value mode, or a terminal too narrow for one — this is the only
-  // way left to reach the detail.
   it('opens the panel below when there is no pane', () => {
     const opened = pressIn(start(), 'enter', NARROW).state;
 
@@ -909,12 +921,7 @@ describe('the pane at the side', () => {
     const inPane = press(opened(), 'right').state;
     const menu = press(inPane, 'enter').state;
 
-    expect(menu.menu).toEqual({
-      selected: 0,
-      notice: null,
-      draft: null,
-    });
-    expect(press(menu, 'enter').state.menu.draft).toBe('');
+    expect(menu.menu).toMatchObject({ focus: 'editor', draft: 'old' });
     expect(chars(opened(), 'u').effect).toBeNull();
   });
 
@@ -2178,11 +2185,12 @@ describe('renderShell', () => {
       CELL_STATUS.set.length,
     );
 
-    expect(joined).toContain('Set value');
+    expect(joined).not.toContain('Set value');
     expect(joined).toContain('Clear value');
     expect(joined).toContain('Copy value');
     expect(joined).toContain(CELL_STATUS.set);
-    expect(joined).toMatch(new RegExp(`${ESC}\\[30;107m.*Set value`));
+    expect(joined).toContain('old');
+    expect(joined).toMatch(new RegExp(`${ESC}\\[30;107m.*old`));
     expect(joined).toContain('┌');
     expect(joined).toContain('├');
     expect(joined).toContain('┤');
@@ -2257,9 +2265,11 @@ describe('renderShell', () => {
     const opened = {
       ...press(press(tall(), 'right').state, 'enter').state,
       menu: {
-        selected: 2,
+        focus: 'actions',
+        selected: 1,
         notice: CELL_NOTICE.copied,
-        draft: null,
+        draft: 'old',
+        original: 'old',
       },
     };
     const joined = renderShell(opened, { columns: 140, colors: false }).join(
@@ -2271,20 +2281,277 @@ describe('renderShell', () => {
     expect(joined).not.toContain('Copied api.');
   });
 
-  it('asks for the value inside the menu, masked', () => {
-    const prompting = press(
-      press(press(tall(), 'right').state, 'enter').state,
-      'enter',
-    ).state;
-    const typed = chars(chars(prompting, 'a').state, 'b').state;
-    const joined = renderShell(typed, { columns: 140, colors: false }).join(
+  it('draws the editor under the status, and its hint', () => {
+    const opened = press(press(tall(), 'right').state, 'enter').state;
+    const joined = renderShell(opened, { columns: 140, colors: false }).join(
       '\n',
     );
 
-    expect(joined).toContain(CELL_NOTICE.typeValue);
-    expect(joined).toContain('**');
-    expect(joined).not.toMatch(/│\s+ab\s+│/);
     expect(joined).toContain('type the value');
+    expect(joined).toContain('tab actions');
+    expect(joined).toMatch(/│\s+old▏\s+│/);
+  });
+});
+
+describe('the refusal alert over the modal', () => {
+  const ESC = '\u001B';
+  const ALERT = {
+    title: 'Nothing was written',
+    lines: ['secrets/ has uncommitted changes:', '  M secrets/local.enc.yaml'],
+  };
+  const alerted = () => ({
+    ...press(press(tall(), 'right').state, 'enter').state,
+    alert: ALERT,
+  });
+
+  it('closes on any key and leaves the modal as it was', () => {
+    for (const name of ['enter', 'escape', 'down']) {
+      const { state, effect } = press(alerted(), name);
+
+      expect(effect).toBeNull();
+      expect(state.alert).toBeNull();
+      expect(state.menu).toEqual(alerted().menu);
+    }
+    expect(press(alerted(), 'cancel').effect).toEqual({ kind: 'quit' });
+  });
+
+  it('is drawn in red over the modal, naming the files', () => {
+    const draw = (colors) =>
+      renderShell(alerted(), { columns: 140, colors }).join('\n');
+    const plain = draw(false);
+
+    expect(plain).toContain('Nothing was written');
+    expect(plain).toContain('M secrets/local.enc.yaml');
+    expect(plain).toContain('⏎ or esc to close');
+    expect(draw(true)).toMatch(new RegExp(`${ESC}\\[31m.*local\\.enc\\.yaml`));
+  });
+});
+
+describe('typed values in the cell menu', () => {
+  const BOOLEAN = { kind: 'choice', options: ['true', 'false'] };
+  const INTEGER = { kind: 'number', integer: true };
+  const NUMBER = { kind: 'number', integer: false };
+  const typedStart = (input) => ({
+    ...start(),
+    inputs: { 'api.A_REQ': { input } },
+  });
+  // The editor opened on the cell, with `original` and `draft` as given.
+  const prompt = (input, current) =>
+    reduce(
+      press(typedStart(input), 'right').state,
+      { name: 'enter' },
+      { read: () => current },
+    ).state;
+  const type = (state, text) =>
+    [...text].reduce((current, char) => chars(current, char).state, state);
+
+  describe('a choice', () => {
+    it('opens on the current option, or the first when unset or foreign', () => {
+      expect(prompt(BOOLEAN, 'false').menu).toMatchObject({
+        draft: 'false',
+        pick: 1,
+        original: 'false',
+        notice: null,
+      });
+      expect(prompt(BOOLEAN, 'maybe').menu).toMatchObject({
+        draft: 'true',
+        pick: 0,
+        notice: CELL_NOTICE.notAnOption,
+      });
+    });
+
+    it('walks the options into the actions and back up, stopping at both ends', () => {
+      const top = prompt(BOOLEAN, 'true');
+      const last = press(top, 'down').state;
+      expect(last.menu).toMatchObject({ draft: 'false', pick: 1 });
+
+      const onClear = press(last, 'down').state;
+      const onCopy = press(onClear, 'down').state;
+      expect(onClear.menu).toMatchObject({ focus: 'actions', selected: 0 });
+      expect(onCopy.menu).toMatchObject({ focus: 'actions', selected: 1 });
+      expect(press(onCopy, 'down').state.menu).toMatchObject({ selected: 1 });
+
+      // Back up lands on the last option, and the way on up reaches the first.
+      const back = press(press(onCopy, 'up').state, 'up').state;
+      expect(back.menu).toMatchObject({
+        focus: 'editor',
+        pick: 1,
+        draft: 'false',
+      });
+      const first = press(back, 'up').state;
+      expect(first.menu).toMatchObject({ pick: 0, draft: 'true' });
+      expect(press(first, 'up').state.menu).toMatchObject({ pick: 0 });
+    });
+
+    it('writes the highlighted option on Enter, only if it changed', () => {
+      const down = press(prompt(BOOLEAN, 'true'), 'down').state;
+
+      expect(press(down, 'enter').effect).toMatchObject({
+        kind: 'write',
+        row: { key: 'A_REQ' },
+        environment: 'local',
+        value: 'false',
+      });
+      expect(press(prompt(BOOLEAN, 'true'), 'enter').effect).toBeNull();
+    });
+
+    it('picks an option by its number without writing it', () => {
+      const { effect, state } = chars(prompt(BOOLEAN, 'true'), '2');
+
+      expect(effect).toBeNull();
+      expect(state.menu).toMatchObject({ draft: 'false', pick: 1 });
+    });
+
+    it('ignores letters and out-of-range digits', () => {
+      for (const char of ['x', '0', '3']) {
+        const { effect, state } = chars(prompt(BOOLEAN, 'true'), char);
+        expect(effect).toBeNull();
+        expect(state.menu).toMatchObject({ draft: 'true', pick: 0 });
+      }
+    });
+
+    it('closes on Escape without writing', () => {
+      const picked = press(prompt(BOOLEAN, 'true'), 'down').state;
+      const { effect, state } = press(picked, 'escape');
+
+      expect(effect).toBeNull();
+      expect(state.menu).toBeNull();
+    });
+  });
+
+  describe('a number', () => {
+    it('keeps only digits', () => {
+      expect(type(prompt(INTEGER, ''), '1a2').menu.draft).toBe('12');
+    });
+
+    it('takes a minus only first, and a decimal point only for a number', () => {
+      expect(type(prompt(INTEGER, ''), '-5-').menu.draft).toBe('-5');
+      expect(type(prompt(INTEGER, ''), '1.5').menu.draft).toBe('15');
+      expect(type(prompt(NUMBER, ''), '1.5.2').menu.draft).toBe('1.52');
+    });
+
+    it('does not write a partial number, and says so', () => {
+      const { effect, state } = press(type(prompt(INTEGER, ''), '-'), 'enter');
+
+      expect(effect).toBeNull();
+      expect(state.menu).toMatchObject({
+        draft: '-',
+        notice: CELL_NOTICE.badNumber,
+      });
+    });
+
+    it('writes a whole number on Enter', () => {
+      expect(
+        press(type(prompt(INTEGER, ''), '42'), 'enter').effect,
+      ).toMatchObject({
+        kind: 'write',
+        value: '42',
+      });
+    });
+  });
+
+  it('drops a refusal notice as soon as the reader types again', () => {
+    const empty = press(prompt({ kind: 'text' }, ''), 'enter').state;
+    expect(empty.menu.notice).toBe(CELL_NOTICE.empty);
+    expect(chars(empty, 'a').state.menu.notice).toBeNull();
+
+    const partial = press(type(prompt(INTEGER, ''), '-'), 'enter').state;
+    expect(partial.menu.notice).toBe(CELL_NOTICE.badNumber);
+    expect(chars(partial, '7').state.menu.notice).toBeNull();
+  });
+
+  it('opens without an editor when the apps disagree on the type', () => {
+    const conflicted = {
+      ...start(),
+      inputs: { 'api.A_REQ': { conflict: [] } },
+    };
+    const { state } = press(press(conflicted, 'right').state, 'enter');
+
+    expect(state.menu).toMatchObject({
+      focus: 'actions',
+      draft: null,
+      notice: CELL_NOTICE.typeConflict,
+    });
+  });
+
+  it('shows what is typed, not asterisks', () => {
+    const joined = renderShell(type(prompt({ kind: 'text' }, ''), 'ab'), {
+      columns: 140,
+      colors: false,
+    }).join('\n');
+
+    expect(joined).toMatch(/│\s+ab▏\s+│/);
+    expect(joined).not.toContain('**');
+  });
+
+  it('lists the options of a choice, numbered, with the pick hint', () => {
+    const joined = renderShell(prompt(BOOLEAN, 'true'), {
+      columns: 140,
+      colors: false,
+    }).join('\n');
+
+    // The pick is marked in text too: colour alone is invisible without it.
+    expect(joined).toContain('❯ 1) true');
+    // The mark stays on the stored value while the highlight moves.
+    const moved = renderShell(press(prompt(BOOLEAN, 'true'), 'down').state, {
+      columns: 140,
+      colors: false,
+    }).join('\n');
+    expect(moved).toContain('❯ 1) true');
+    expect(moved).toContain('  2) false');
+    expect(joined).toContain('  2) false');
+    expect(joined).toContain('↑↓ pick');
+  });
+});
+
+describe('the header and the type row of the pane', () => {
+  const BOOLEAN = { kind: 'choice', options: ['true', 'false'] };
+  const pane = (inputs) =>
+    renderShell({ ...tall(), inputs }, { columns: 140, colors: false }).join(
+      '\n',
+    );
+
+  // The line is capped to the grid, which is narrow while the pane is up, and the
+  // counts at its end were what got cut: `0 error(…`.
+  it('never cuts the error counts, even with the pane open', () => {
+    const joined = renderShell(start(), {
+      columns: paneNeed(start()),
+      counts: { error: 1, warn: 1 },
+      colors: false,
+    }).join('\n');
+
+    expect(joined).toContain('1 error(s) · 1 warning(s)');
+    expect(joined).not.toContain('(…');
+  });
+
+  it('names the type under the schema', () => {
+    expect(pane({ 'api.A_REQ': { input: BOOLEAN } })).toMatch(
+      /schema\s+required[^\n]*\n[^\n]*type\s+boolean/,
+    );
+  });
+
+  it('lists the values of an enum', () => {
+    const joined = pane({
+      'api.A_REQ': {
+        input: { kind: 'choice', options: ['debug', 'info'] },
+      },
+    });
+
+    expect(joined).toMatch(/type\s+enum\[debug,info\]/);
+  });
+
+  it('says so when the apps disagree on the type', () => {
+    const joined = pane({
+      'api.A_REQ': {
+        conflict: [
+          { app: 'api', input: BOOLEAN },
+          { app: 'web', input: { kind: 'text' } },
+        ],
+      },
+    });
+
+    expect(joined).toMatch(/type\s+conflict/);
+    expect(joined).toContain('api boolean');
   });
 });
 

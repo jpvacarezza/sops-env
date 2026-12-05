@@ -8,7 +8,7 @@ import {
   parseChoice,
   parseConfirm,
   parseMultiChoice,
-  readHidden,
+  readValue,
   renderMenu,
 } from './prompt.mjs';
 
@@ -137,53 +137,165 @@ describe('parseConfirm', () => {
   );
 });
 
-describe('readHidden', () => {
+const TEXT = { kind: 'text' };
+const BOOLEAN = { kind: 'choice', options: ['true', 'false'] };
+const UP = `${ESC}[A`;
+const DOWN = `${ESC}[B`;
+
+describe('readValue', () => {
   it('refuses when stdin is not a terminal, and points at the piped form', async () => {
-    await expect(readHidden('> ', { input: { isTTY: false } })).rejects.toThrow(
-      /sops-env set/,
-    );
+    await expect(
+      readValue('> ', TEXT, { input: { isTTY: false } }),
+    ).rejects.toThrow(/sops-env set/);
   });
 
-  it('reads a line and masks every character', async () => {
-    const tty = fakeTty(['s3cret', '\r']);
+  describe('text', () => {
+    it('reads a line and echoes what is typed', async () => {
+      const tty = fakeTty(['abc123', '\r']);
 
-    await expect(readHidden('> ', tty)).resolves.toBe('s3cret');
-    expect(tty.written).toContain('******');
-    expect(tty.written).not.toContain('s3cret');
+      await expect(readValue('> ', TEXT, tty)).resolves.toBe('abc123');
+      expect(tty.written).toContain('abc123');
+      expect(tty.written).not.toContain('*');
+    });
+
+    // The defect this pins: dropping only the ESC byte left `[A` in the value.
+    it('drops an arrow key instead of putting it in the value', async () => {
+      const tty = fakeTty(['ab', UP, 'cd', '\r']);
+
+      await expect(readValue('> ', TEXT, tty)).resolves.toBe('abcd');
+    });
+
+    it('drops a bracketed-paste marker too', async () => {
+      const tty = fakeTty([`${ESC}[200~`, 'pasted', `${ESC}[201~`, '\r']);
+
+      await expect(readValue('> ', TEXT, tty)).resolves.toBe('pasted');
+    });
+
+    it('erases a whole code point on backspace, not half a surrogate pair', async () => {
+      const tty = fakeTty(['a\u{1F600}', DELETE, 'b', '\r']);
+
+      await expect(readValue('> ', TEXT, tty)).resolves.toBe('ab');
+    });
+
+    it('does nothing on backspace at the start', async () => {
+      const tty = fakeTty([DELETE, 'x', '\r']);
+
+      await expect(readValue('> ', TEXT, tty)).resolves.toBe('x');
+    });
   });
 
-  // The defect this pins: dropping only the ESC byte left `[A` in the value,
-  // and the operator saw two asterisks they could not account for.
-  it('drops an arrow key instead of putting it in the secret', async () => {
-    const tty = fakeTty(['ab', `${ESC}[A`, 'cd', '\r']);
+  describe('number', () => {
+    const INTEGER = { kind: 'number', integer: true };
+    const NUMBER = { kind: 'number', integer: false };
 
-    await expect(readHidden('> ', tty)).resolves.toBe('abcd');
+    it('keeps only digits, and shows only what it kept', async () => {
+      const tty = fakeTty(['1a2', '\r']);
+
+      await expect(readValue('> ', INTEGER, tty)).resolves.toBe('12');
+      expect(tty.written).not.toContain('a');
+    });
+
+    it('allows a minus sign only as the first character', async () => {
+      const tty = fakeTty(['-5-', '\r']);
+
+      await expect(readValue('> ', INTEGER, tty)).resolves.toBe('-5');
+    });
+
+    it('allows one decimal point for a number and none for an integer', async () => {
+      await expect(
+        readValue('> ', NUMBER, fakeTty(['1.5.2', '\r'])),
+      ).resolves.toBe('1.52');
+      await expect(
+        readValue('> ', INTEGER, fakeTty(['1.5', '\r'])),
+      ).resolves.toBe('15');
+    });
+
+    it('does not resolve on Enter while the value is only "-" or ends in "."', async () => {
+      await expect(
+        readValue('> ', INTEGER, fakeTty(['-', '\r', '7', '\r'])),
+      ).resolves.toBe('-7');
+      await expect(
+        readValue('> ', NUMBER, fakeTty(['1.', '\r', '5', '\r'])),
+      ).resolves.toBe('1.5');
+    });
+
+    it('resolves an empty value, so the caller can refuse it', async () => {
+      await expect(readValue('> ', INTEGER, fakeTty(['\r']))).resolves.toBe('');
+    });
+
+    it('erases with backspace', async () => {
+      await expect(
+        readValue('> ', INTEGER, fakeTty(['12', DELETE, '3', '\r'])),
+      ).resolves.toBe('13');
+    });
   });
 
-  it('drops a bracketed-paste marker too', async () => {
-    const tty = fakeTty([`${ESC}[200~`, 'pasted', `${ESC}[201~`, '\r']);
+  describe('choice', () => {
+    it('lists the options, numbered', async () => {
+      const tty = fakeTty(['\r']);
 
-    await expect(readHidden('> ', tty)).resolves.toBe('pasted');
-  });
+      await readValue('> ', BOOLEAN, tty);
 
-  it('erases a whole code point on backspace, not half a surrogate pair', async () => {
-    const tty = fakeTty(['a\u{1F600}', DELETE, 'b', '\r']);
+      expect(tty.written).toContain('1) true');
+      expect(tty.written).toContain('2) false');
+    });
 
-    await expect(readHidden('> ', tty)).resolves.toBe('ab');
-  });
+    it('takes the first option on Enter with no movement', async () => {
+      await expect(readValue('> ', BOOLEAN, fakeTty(['\r']))).resolves.toBe(
+        'true',
+      );
+    });
 
-  it('does nothing on backspace at the start', async () => {
-    const tty = fakeTty([DELETE, 'x', '\r']);
+    it('moves with the arrows and clamps at both ends', async () => {
+      await expect(
+        readValue('> ', BOOLEAN, fakeTty([DOWN, '\r'])),
+      ).resolves.toBe('false');
+      await expect(
+        readValue('> ', BOOLEAN, fakeTty([DOWN, DOWN, DOWN, '\r'])),
+      ).resolves.toBe('false');
+      await expect(
+        readValue('> ', BOOLEAN, fakeTty([DOWN, UP, UP, '\r'])),
+      ).resolves.toBe('true');
+    });
 
-    await expect(readHidden('> ', tty)).resolves.toBe('x');
+    it('takes a number key as a shortcut, with no Enter', async () => {
+      await expect(readValue('> ', BOOLEAN, fakeTty(['2']))).resolves.toBe(
+        'false',
+      );
+    });
+
+    // A cursor-up of zero rows is read as one, which erased the prompt line.
+    it('does not move the cursor when there is a single option', async () => {
+      const tty = fakeTty([DOWN, UP, '\r']);
+
+      await expect(
+        readValue('> ', { kind: 'choice', options: ['only'] }, tty),
+      ).resolves.toBe('only');
+      expect(tty.written).not.toContain(`${ESC}[0A`);
+    });
+
+    it('ignores letters and out-of-range digits', async () => {
+      await expect(
+        readValue('> ', BOOLEAN, fakeTty(['x', '0', '3', '1'])),
+      ).resolves.toBe('true');
+    });
   });
 
   // Raw mode delivers no signal, so the prompt has to be escapable itself.
-  it('rejects on Ctrl-C and says nothing was written', async () => {
-    const tty = fakeTty(['abc', CTRL_C]);
+  it.each([
+    ['text', TEXT],
+    ['number', { kind: 'number', integer: true }],
+    ['choice', BOOLEAN],
+  ])(
+    'rejects on Ctrl-C for %s and says nothing was written',
+    async (_n, kind) => {
+      const tty = fakeTty([CTRL_C]);
 
-    await expect(readHidden('> ', tty)).rejects.toThrow(/Nothing was written/);
-  });
+      await expect(readValue('> ', kind, tty)).rejects.toThrow(
+        /Nothing was written/,
+      );
+    },
+  );
 
   it('restores raw mode and stops listening when it is done', async () => {
     const tty = fakeTty(['x', '\r']);
@@ -193,7 +305,7 @@ describe('readHidden', () => {
       return tty.input;
     };
 
-    await readHidden('> ', tty);
+    await readValue('> ', TEXT, tty);
 
     expect(raw).toBe(false);
     expect(tty.input.listenerCount('data')).toBe(0);

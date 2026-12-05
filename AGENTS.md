@@ -13,7 +13,8 @@ pnpm format:check       # prettier --check . (covers Markdown); `pnpm format` wr
 ```
 
 Node >= 24, pnpm 11. Try the CLI on the fixture project: `pnpm try` opens the grid,
-`pnpm try list` (or any command and args) passes through to `bin/sops-env.mjs`.
+`pnpm try list` (or any command and args) passes through to `bin/sops-env.mjs`. It runs on a throwaway copy
+of the fixture (a fresh git repo, deleted on exit), so edits never touch the repo.
 
 ## Architecture (`src/`)
 

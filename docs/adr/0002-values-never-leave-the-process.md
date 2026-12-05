@@ -15,8 +15,8 @@ a process listing, a CI artifact or a committed file.
   `sync --dry-run` print variable and destination names. Where a comparison
   needs a value's identity, they print a fingerprint: an HMAC with a per-run
   random salt, eight hex characters, so it cannot be matched across runs.
-- **A value is never an argument to `sops-env`.** `set` reads stdin or a masked
-  prompt and hands the value to `sops set --value-stdin` on the child's stdin,
+- **A value is never an argument to `sops-env`.** `set` reads stdin or the
+  interactive prompt and hands the value to `sops set --value-stdin` on the child's stdin,
   so it is on no argv (this is why `sops` >= 3.11.0 is required).
 - **Plaintext lives behind a closure.** `collect` (`list` and the grid) and
   `sync-plan` hand values out only as fingerprints and a `lookup` closure, so no
@@ -41,3 +41,15 @@ a process listing, a CI artifact or a committed file.
   replacing `1` or `true` would hide nothing and shred the message.
 - Every new command or provider is reviewed against this list. The
   path-scoped rule `.claude/rules/secrets-handling.md` restates it for agents.
+
+## Amendment 2026-12-05: the prompt echoes
+
+The interactive value prompt shows what is typed. It used to mask every
+character, which hid typos (a boolean typed as `ture` looked identical to
+`true`) and protected nothing: whoever can write to the store already holds the
+age key and can decrypt every value. The terminal scrollback is the only new
+exposure, and the operator owns that terminal.
+
+Nothing else changes. Reports, errors, logs, argv and platform calls still carry
+names or fingerprints, never a value. The prompt is the one place a value is
+shown, and only the value being typed.

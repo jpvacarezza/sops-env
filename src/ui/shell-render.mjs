@@ -3,14 +3,16 @@
  * from state to lines of text.
  */
 import { MARKS, cellMarker, schemaMarker } from '../commands/list.mjs';
+import { describeConflict, describeInput } from '../model/input-kind.mjs';
 import {
   CELL_ACTIONS,
   CELL_STATUS,
   SEVERITY_RANK,
   destinations,
   isComplete,
-  isPrompting,
+  hasEditor,
   selectedIndex,
+  selectedRow,
   visibleRows,
 } from './shell-state.mjs';
 import {
@@ -537,15 +539,19 @@ export function renderShell(
   // this one is a sentence, and in value mode it is a long one. At 100 columns it
   // was the widest line on screen by five characters — and a line wider than the
   // terminal wraps, which puts the top of the block out of the rewind's reach.
-  lines.push(
-    prose(
-      `  secrets · ${state.environments.join(' ')}${mode}` +
-        `          ${counts.error} error(s) · ${counts.warn} warning(s)` +
-        `${state.filter === 'errors' ? '  · showing only flagged' : ''}`,
-      grid,
-    ),
-  );
-  lines.push('');
+  //
+  // The counts are what matters on this line, so when title and counts do not fit
+  // together the counts take the spacer line below instead of being elided.
+  const title = `  secrets · ${state.environments.join(' ')}${mode}`;
+  const status =
+    `${counts.error} error(s) · ${counts.warn} warning(s)` +
+    `${state.filter === 'errors' ? '  · showing only flagged' : ''}`;
+  const oneLine = `${title}          ${status}`;
+  if (Array.from(oneLine).length < grid) {
+    lines.push(oneLine, '');
+  } else {
+    lines.push(prose(title, grid), prose(`  ${status}`, grid));
+  }
   // The pane starts here, so its title bar and the column header are the same
   // row and the two blocks read as one table.
   const headAt = lines.length;
@@ -712,11 +718,22 @@ export function renderShell(
         )
       : lines;
 
-    return overlayBlock(
+    const withMenu = overlayBlock(
       gray,
       renderCellMenu(state, row, { columns: total, colors }),
       { columns: total, colors },
     );
+
+    return state.alert
+      ? overlayBlock(
+          withMenu,
+          renderAlert(state.alert, { columns: total, colors }),
+          {
+            columns: total,
+            colors,
+          },
+        )
+      : withMenu;
   }
 
   return lines;
@@ -805,6 +822,25 @@ export function overlayBlock(
  * selected row is black on white — the same bar as the column header, a choice
  * rather than a verdict.
  */
+/** A refusal in red, boxed, drawn over everything else. */
+function renderAlert(alert, { columns, colors }) {
+  const body = [alert.title, '', ...alert.lines];
+  const widest = Math.max(...body.map((line) => Array.from(line).length));
+  const inner = Math.min(widest + 6, Math.max(8, columns - 2));
+  const rule = MARKS.rule.repeat(inner);
+  const row = (text) => `│${elide(`   ${text}`, inner).padEnd(inner)}│`;
+
+  return [`┌${rule}┐`, row(''), ...body.map(row), row(''), `└${rule}┘`].map(
+    (line) => paint(line, 'red', { colors }),
+  );
+}
+
+/** The options of a choice input for `row`, or none for text and numbers. */
+function optionsOf(state, row) {
+  const input = state.inputs?.[`${row?.scope}.${row?.key}`]?.input;
+  return input?.kind === 'choice' ? input.options : [];
+}
+
 function renderCellMenu(state, row, { columns, colors }) {
   const environment = state.environments[state.cursor];
   const title = `${row.scope}.${row.key}`;
@@ -813,13 +849,22 @@ function renderCellMenu(state, row, { columns, colors }) {
     ? CELL_STATUS.set
     : CELL_STATUS.unset;
   const notice = state.menu.notice;
-  const prompting = isPrompting(state.menu);
-  const hidden = prompting
-    ? '*'.repeat(Array.from(state.menu.draft).length)
-    : '';
+  const editor = hasEditor(state.menu);
+  const inEditor = editor && state.menu.focus === 'editor';
+  // What is typed is shown as typed. A choice shows its options instead.
+  const options = editor ? optionsOf(state, row) : [];
+  const labels = options.map(
+    (value, index) =>
+      `${value === state.menu.original ? '❯' : ' '} ${index + 1}) ${value}`,
+  );
+  const shown = editor && options.length === 0 ? `${state.menu.draft}▏` : '';
   let longest = Math.max(title.length, status.length);
   if (notice) longest = Math.max(longest, notice.length);
-  if (hidden.length > longest) longest = hidden.length;
+  longest = Math.max(
+    longest,
+    Array.from(shown).length,
+    ...labels.map((l) => l.length),
+  );
 
   for (const entry of state.rows ?? []) {
     const id = `${entry.scope}.${entry.key}`;
@@ -855,10 +900,13 @@ function renderCellMenu(state, row, { columns, colors }) {
     `│${inset(status)}│`,
     empty,
     ...(notice ? [`│${inset(notice)}│`] : []),
-    ...(prompting ? [`│${inset(hidden || ' ')}│`] : []),
-    ...(notice || prompting ? [empty] : []),
+    ...labels.map((label, index) =>
+      option(label, inEditor && index === state.menu.pick),
+    ),
+    ...(editor && options.length === 0 ? [option(shown, inEditor)] : []),
+    ...(notice || editor ? [empty] : []),
     ...CELL_ACTIONS.map((action, index) =>
-      option(action.label, index === state.menu.selected),
+      option(action.label, !inEditor && index === state.menu.selected),
     ),
     empty,
     `└${rule}┘`,
@@ -879,11 +927,16 @@ function renderCellMenu(state, row, { columns, colors }) {
 function hints(state, pane, columns) {
   const showing = pane.side > 0;
 
+  if (state.alert) return '⏎ or esc to close';
   if (state.menu) {
-    if (isPrompting(state.menu)) {
-      return 'type the value · ⏎ save · esc cancel';
+    if (!hasEditor(state.menu))
+      return '↑↓ choose · ⏎ confirm · esc back · q quit';
+    if (state.menu.focus === 'editor') {
+      return optionsOf(state, selectedRow(state)).length > 0
+        ? '↑↓ pick · its number · ⏎ save · tab actions · esc back'
+        : 'type the value · ⏎ save · tab actions · esc back';
     }
-    return '↑↓ choose · ⏎ confirm · esc back · q quit';
+    return '↑↓ choose · ⏎ confirm · tab editor · esc back · q quit';
   }
   // The panel below comes first: once it is open, "the pane does not fit" is no
   // longer the useful thing to say — the reader already did what that message asks.
@@ -897,10 +950,10 @@ function hints(state, pane, columns) {
     );
   }
   if (state.pane === 'detail' && showing) {
-    return '↑↓ environment · ← back to the grid · ⏎ cell menu · c hide the values · q quit';
+    return '↑↓ environment · ← back to the grid · ⏎ edit the value · c hide the values · q quit';
   }
   if (showing) {
-    return '↑↓ move · → the pane, then ⏎ for the cell menu · v values · c compare · e errors · s sync · q quit';
+    return '↑↓ move · ⏎ or → the pane · v values · c compare · e errors · s sync · q quit';
   }
 
   // Value mode: the pane is hidden and `⏎` reaches the detail below instead.
@@ -1070,6 +1123,16 @@ function findingsByCode(row) {
   return [...grouped.values()].map((group) => [group[0].code, group]);
 }
 
+/** The variable's type for the pane: what the prompt will take, or why it cannot say. */
+function typeFact(state, row) {
+  const resolved = state.inputs?.[`${row.scope}.${row.key}`];
+  if (!row.schema || !resolved) return 'not declared by any schema';
+  if (resolved.conflict) {
+    return `conflict — ${describeConflict(resolved.conflict)}`;
+  }
+  return describeInput(resolved.input);
+}
+
 function detailFacts(state, row) {
   return [
     ['scope', `${row.scope} → ${destinations(state, row.receivingApps)}`],
@@ -1079,6 +1142,7 @@ function detailFacts(state, row) {
         ? `${row.schema.presence}${row.schema.defaultLiteral ? ` (${row.schema.defaultLiteral})` : ''} — from the ${row.schema.app} schema`
         : 'not validated by any schema',
     ],
+    ['type', typeFact(state, row)],
     [
       'registry',
       row.declared

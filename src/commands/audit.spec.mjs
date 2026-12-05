@@ -1,4 +1,11 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -248,5 +255,49 @@ describe('the package reaches only node builtins', () => {
     };
     walk(root);
     expect(foreign).toEqual([]);
+  });
+});
+
+describe('auditEnvironments: a shared variable typed differently by two apps', () => {
+  /** web declares LOG_LEVEL as a bare string; api declares it as an enum. */
+  function conflictingCtx() {
+    const dir = mkdtempSync(join(tmpdir(), 'sops-env-types-'));
+    const keys = join(dir, 'web.schema.json');
+    writeFileSync(
+      keys,
+      JSON.stringify({ properties: { LOG_LEVEL: { type: 'string' } } }),
+    );
+
+    return fixtureCtx({
+      apps: {
+        api: {
+          scopes: ['shared', 'api'],
+          schema: { keys: 'apps/api/env.schema.json' },
+        },
+        web: { scopes: ['shared', 'web'], schema: { keys } },
+      },
+    });
+  }
+
+  it('reports a type-conflict error naming the apps', () => {
+    const { errors } = auditEnvironments(conflictingCtx(), {
+      environments: ['local'],
+      withSchema: false,
+      decrypt: () => structuredClone(fixtureClean),
+    });
+
+    const conflict = errors.find((f) => f.code === 'type-conflict');
+    expect(conflict.key).toBe('LOG_LEVEL');
+    expect(conflict.message).toMatch(/api enum\[.*\], web string/);
+  });
+
+  it('reports none on the real fixture', () => {
+    const { findings } = auditEnvironments(fixtureCtx(), {
+      environments: ['local'],
+      withSchema: false,
+      decrypt: () => structuredClone(fixtureClean),
+    });
+
+    expect(findings.map((f) => f.code)).not.toContain('type-conflict');
   });
 });

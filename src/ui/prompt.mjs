@@ -1,5 +1,5 @@
 /**
- * Numbered menus and a masked value prompt, on `node:readline` and raw stdin.
+ * Numbered menus and a typed, echoing value prompt, on `node:readline` and raw stdin.
  *
  * Zero dependencies on purpose. This repo has no prompt library and no argument
  * parser, and adding one costs ADR-0017's three-day publish floor plus a line in
@@ -10,6 +10,7 @@
  * move bytes.
  */
 import { createInterface } from 'node:readline';
+import { numberAccepts, numberComplete } from '../model/input-kind.mjs';
 import { decodeKeys } from './screen.mjs';
 /** A numbered list. One-based, because the reader types what they see. */
 export function renderMenu(items) {
@@ -94,23 +95,32 @@ export function ask(
   });
 }
 
+const REVERSE = '\u001B[7m';
+const RESET = '\u001B[0m';
+
 /**
- * A value, masked.
+ * A value, shaped by the variable's input kind and echoed as it is typed.
  *
- * Raw stdin rather than readline with `_writeToOutput` overridden, which is the
- * usual trick: that hook is private, and the failure mode if it ever changes is
- * the secret echoing into terminal scrollback. Raw mode uses only documented API,
- * so the masking cannot quietly stop working.
+ * `text` echoes what is typed; `number` accepts only what can still become a
+ * number; `choice` lists the options, moves with the arrows, and takes a digit
+ * key as a shortcut. The interactive prompt echoing its own input is the one
+ * place a value is shown (ADR-0002, amended): the operator holds the age key, and
+ * a masked prompt only hid typos. Reports, errors and logs still never print one.
+ *
+ * Raw stdin rather than readline: it uses only documented API, and `decodeKeys`
+ * is the same parser the grid navigates with, so arrows and paste markers cannot
+ * arrive here as characters.
  */
-export function readHidden(
+export function readValue(
   prompt,
+  kind,
   { input = process.stdin, output = process.stdout } = {},
 ) {
   if (!input.isTTY) {
     return Promise.reject(
       new Error(
-        'Cannot mask a value when stdin is not a terminal. Use the ' +
-          'non-interactive form instead: pipe the value into ' +
+        'Cannot read a value interactively when stdin is not a terminal. Use ' +
+          'the non-interactive form instead: pipe the value into ' +
           '`sops-env set <environment> <scope> <KEY>`.',
       ),
     );
@@ -118,6 +128,7 @@ export function readHidden(
 
   return new Promise((resolve, reject) => {
     let value = '';
+    let selected = 0;
     const wasRaw = input.isRaw;
 
     const cleanup = () => {
@@ -125,28 +136,59 @@ export function readHidden(
       input.setRawMode(Boolean(wasRaw));
       input.pause();
     };
+    const finish = (result) => {
+      cleanup();
+      output.write('\n');
+      resolve(result);
+    };
+
+    const drawChoice = () =>
+      renderMenu(kind.options)
+        .map((line, index) =>
+          index === selected ? `${REVERSE}${line}${RESET}` : line,
+        )
+        .join('\n');
 
     const onData = (chunk) => {
-      // Through `decodeKeys`, the same parser the grid navigates with. This used
-      // to strip escape sequences with a regex of its own, and dropping only the
-      // ESC byte let `[A` from an arrow key into the value — two extra asterisks
-      // the operator could not account for, and a secret that silently differed
-      // from what they typed. Two things that almost agree about terminal input
-      // is one more than this needs.
       for (const key of decodeKeys(chunk)) {
-        if (key.name === 'enter') {
-          cleanup();
-          output.write('\n');
-          resolve(value);
-          return;
-        }
-
         // Raw mode delivers no signal, so cancellation is handled here or the
         // prompt cannot be escaped at all.
         if (key.name === 'cancel') {
           cleanup();
           output.write('\n');
           reject(new Error('Cancelled. Nothing was written.'));
+          return;
+        }
+
+        if (kind.kind === 'choice') {
+          const count = kind.options.length;
+          const digit = key.name === 'char' ? Number(key.char) : 0;
+
+          if (key.name === 'enter') {
+            finish(kind.options[selected]);
+            return;
+          }
+          if (Number.isInteger(digit) && digit >= 1 && digit <= count) {
+            selected = digit - 1;
+            finish(kind.options[selected]);
+            return;
+          }
+          if (key.name === 'up' || key.name === 'down') {
+            const next = selected + (key.name === 'down' ? 1 : -1);
+            selected = Math.min(count - 1, Math.max(0, next));
+            // Back to the first option's row, then repaint the whole list.
+            // A cursor-up of zero rows is read as one, so a single option skips it.
+            const up = count > 1 ? `\u001B[${count - 1}A` : '';
+            output.write(`${up}\r\u001B[J${drawChoice()}`);
+          }
+          continue;
+        }
+
+        if (key.name === 'enter') {
+          if (kind.kind === 'number' && !numberComplete(value, kind.integer)) {
+            continue;
+          }
+          finish(value);
           return;
         }
 
@@ -166,13 +208,21 @@ export function readHidden(
         // for them. `decodeKeys` has already made sure their bytes cannot arrive
         // here as characters.
         if (key.name !== 'char' && key.name !== 'space') continue;
+        if (
+          kind.kind === 'number' &&
+          !numberAccepts(value, key.char, kind.integer)
+        ) {
+          continue;
+        }
 
         value += key.char;
-        output.write('*');
+        output.write(key.char);
       }
     };
 
-    output.write(prompt);
+    output.write(
+      kind.kind === 'choice' ? `${prompt}\n${drawChoice()}` : prompt,
+    );
     input.setEncoding('utf8');
     input.setRawMode(true);
     input.resume();

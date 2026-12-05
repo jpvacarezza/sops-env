@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- **The value prompt follows the schema.** A variable declared `"type": "boolean"`
+  or with an `enum` in an app's `keys` file is picked from a list (arrows and
+  Enter, or the option's number); `integer` and `number` accept digits only.
+  The prompt now **echoes what is typed** instead of masking it (ADR-0002,
+  amended).
+- The grid's detail pane shows each variable's `type` under `schema` (`boolean`,
+  `integer`, `enum[...]`, `string`, or `conflict` naming the apps).
+- The header's error and warning counts are no longer cut off when the pane is
+  open; they move to the line below when they do not fit beside the title.
+- **The grid edits in place.** ⏎ on a variable jumps into the pane at its first
+  environment; ⏎ on an environment opens a modal with the current value ready to
+  edit (text, list for an enum or boolean, digits for a number). ⏎ saves it if it
+  changed, Esc closes without writing, and below the editor only **Clear value**
+  and **Copy value** remain — `Set value` is gone. Tab (or the arrows past an
+  end) moves between the editor and those two.
+- The grid can write again over its own earlier writes: it remembers the store's
+  git status after each write and only refuses when something else changed it.
+  A refusal is a red modal over the cell modal, naming the dirty files.
+- `pnpm try` works on a throwaway copy of the fixture project, so editing in the
+  grid no longer dirties the repository; the fixture's provider variables are
+  `EXAMPLE_*`, so a real platform token in the shell cannot reach one.
+- Quitting the grid clears the screen, as opening it already did, so the last
+  frame no longer stays above the shell prompt.
+- A shared variable declared with different types by the apps that use it is a
+  configuration error: `set` refuses it, naming the apps and types, and `audit`
+  reports a `type-conflict`.
+- The fixture gains `FEATURE_BETA` (boolean), `WORKER_COUNT` (integer) and
+  `TRACE_SAMPLE_RATE` (number) in `api`; `LOG_LEVEL` is the enum example.
+
 ## v0.3.0 — 2026-10-17
 
 - **Breaking:** the schema pass of `audit` no longer imports a Zod module. An

@@ -4,11 +4,11 @@
  * This file is the loop and nothing else: it paints what `shell.mjs` renders,
  * reads a key, and performs the effect the reducer asked for. Every effect is
  * carried out by code that already existed and is already tested —
- * `writeAcrossEnvironments`, `offerSync`, `readHidden`. The
+ * `writeAcrossEnvironments`, `offerSync`, `readValue`. The
  * grid is one more caller of the write path, not a second write path.
  *
  * Raw mode is handed back before anything that reads input its own way. A key
- * reader holding raw mode while `readHidden` or `ask` also wants it is two things
+ * reader holding raw mode while `readValue` or `ask` also wants it is two things
  * fighting over one stream, and the visible symptom is a prompt that eats
  * keystrokes — so the reader is closed and reopened around each of those.
  */
@@ -20,13 +20,15 @@ import {
   placeholderFindings,
 } from '../model/invariants.mjs';
 import { buildMatrix, countBySeverity } from '../model/matrix.mjs';
+import { assertTypeConsistent, resolveInputs } from '../model/input-kind.mjs';
 import { destinationFor } from '../model/sync-plan.mjs';
 import { secretsFilePath } from '../store/paths.mjs';
-import { ask, parseConfirm, parseMultiChoice, readHidden } from './prompt.mjs';
+import { ask, parseConfirm, parseMultiChoice, readValue } from './prompt.mjs';
 import { createScreen, fitBlock } from './screen.mjs';
 import {
   assertCleanSecrets,
   secretsDiffStat,
+  storeStatus,
   offerSync,
   writeAcrossEnvironments,
 } from '../commands/set.mjs';
@@ -40,13 +42,14 @@ import {
   selectedIndex,
   visibleRows,
   CELL_NOTICE,
+  cellMenu,
 } from './shell.mjs';
 
 export const usage = (ctx) => `Usage: sops-env [environment...]
 
 The grid, navigable. Needs a terminal.
 
-  ↑↓        move            ⏎  cell menu in the pane (set / clear / copy)
+  ↑↓        move            ⏎  into the pane, then edit the value (clear / copy below)
   ←→        move between the grid and the pane
   v         real values
   c         compare cells by hex fingerprint, without showing a value
@@ -106,7 +109,15 @@ export function load(ctx, { environments, withFingerprints }) {
  * in production is a mistake, and an offer to
  * do it in one keystroke is the wrong shape of convenience.
  */
-async function editRow(ctx, row, environments, { screen, environment }) {
+async function editRow(
+  ctx,
+  row,
+  environments,
+  { screen, session, environment },
+) {
+  // First, so a shared variable the apps disagree on stops before anything is asked.
+  const input = assertTypeConsistent(ctx, readDeclarations(ctx), row);
+
   screen.write('\n');
   screen.write(`  ${row.scope}.${row.key}\n`);
 
@@ -130,7 +141,10 @@ async function editRow(ctx, row, environments, { screen, environment }) {
 
   const values = {};
   for (const environment of chosen) {
-    values[environment] = await readHidden(`  value for ${environment} > `);
+    values[environment] = await readValue(
+      `  value for ${environment} > `,
+      input,
+    );
     if (values[environment] === '') {
       throw new Error(
         'An empty value and an unset variable mean different things to the ' +
@@ -161,16 +175,39 @@ async function editRow(ctx, row, environments, { screen, environment }) {
       values,
       mode: 'set',
     },
-    { screen },
+    { screen, session },
   ).changed;
 }
 
+/** The refusal modal for a store that is dirty: what, which files, what to do. */
+function dirtyStoreAlert(ctx, dirty) {
+  return {
+    title: 'Nothing was written',
+    lines: [
+      `${ctx.store.dir}/ has uncommitted changes:`,
+      ...dirty.map((line) => `  ${line.trim()}`),
+      '',
+      'Commit them, or discard them with',
+      `git checkout -- ${ctx.store.dir}/`,
+      'and try again.',
+      '',
+      '⏎ or esc to close',
+    ],
+  };
+}
+
 /** The one place this file writes, so the reporting is in one place too. */
-function applyWrite(ctx, target, { screen, quiet = false } = {}) {
+function applyWrite(ctx, target, { screen, session, quiet = false } = {}) {
   assertWritable(ctx, target);
-  assertCleanSecrets(ctx);
+  // A cell write has no prompt to refuse it first, so the conflict stops it here.
+  if (target.mode !== 'unset') {
+    assertTypeConsistent(ctx, readDeclarations(ctx), target);
+  }
+  // The grid may write again over its own earlier writes, and only those.
+  assertCleanSecrets(ctx, { allow: session.store });
 
   const { applied, failed } = writeAcrossEnvironments(ctx, target);
+  if (applied.length > 0) session.store = storeStatus(ctx);
 
   if (!quiet) {
     for (const entry of applied) {
@@ -256,8 +293,20 @@ export async function run(
     environments,
     withFingerprints: false,
   });
-  let state = initialState({ matrix, environments, values, destinations });
+  // How each variable's value is typed, resolved once: the schemas do not change
+  // while the grid is open.
+  const inputs = resolveInputs(ctx, readDeclarations(ctx));
+  let state = initialState({
+    matrix,
+    environments,
+    values,
+    destinations,
+    inputs,
+  });
   let keys = screen.keys();
+  // The store's git status after this session's last write; '' is the clean store
+  // the grid insisted on at the start.
+  const session = { store: '' };
 
   /** Hand raw mode back, do something that reads input its own way, take it again. */
   const withOwnInput = async (fn) => {
@@ -278,7 +327,7 @@ export async function run(
       withFingerprints: values === 'fingerprint',
     }));
     state = {
-      ...initialState({ matrix, environments, values, destinations }),
+      ...initialState({ matrix, environments, values, destinations, inputs }),
       // Keep the reader where they were. A fresh load would move the cursor to
       // the first error, which after a successful write is a different row.
       selected: state.selected,
@@ -292,8 +341,16 @@ export async function run(
 
   const writeQuietly = (target) => {
     try {
-      return applyWrite(ctx, target, { screen, quiet: true });
+      return applyWrite(ctx, target, { screen, session, quiet: true });
     } catch (error) {
+      // A dirty store gets its own modal over this one, naming the files.
+      if (error.dirty) {
+        return {
+          changed: false,
+          notice: null,
+          alert: dirtyStoreAlert(ctx, error.dirty),
+        };
+      }
       return {
         changed: false,
         notice: String(error.message).split(/\r?\n/)[0],
@@ -301,14 +358,29 @@ export async function run(
     }
   };
 
-  const reportMenu = (result) => {
-    state = {
-      ...state,
-      menu: state.menu
-        ? { ...state.menu, draft: null, notice: result.notice }
-        : state.menu,
-    };
+  /**
+   * Report a write inside the modal. A saved value closes it; a cleared one
+   * reopens the editor on what the store holds now; a failed one keeps what was
+   * typed, with the reason.
+   */
+  const reportMenu = (result, { kind, row, environment }) => {
     if (result.changed) reload();
+    if (result.alert) {
+      state = { ...state, alert: result.alert };
+      paint();
+      return;
+    }
+    if (state.menu) {
+      const saved = result.changed && kind === 'write';
+      state = {
+        ...state,
+        menu: saved
+          ? null
+          : result.changed
+            ? cellMenu(state, cellValue(environment, row), result.notice)
+            : { ...state.menu, notice: result.notice },
+      };
+    }
     paint();
   };
 
@@ -376,6 +448,7 @@ export async function run(
     // depends on whether there is room for a pane, and only the terminal knows.
     const { state: next, effect } = reduce(state, key, {
       columns: output.columns,
+      read: (row, environment) => cellValue(environment, row),
     });
     state = next;
 
@@ -453,7 +526,7 @@ export async function run(
         values: { [effect.environment]: effect.value },
         mode: 'set',
       });
-      reportMenu(result);
+      reportMenu(result, effect);
       continue;
     }
 
@@ -464,7 +537,7 @@ export async function run(
         key: effect.row.key,
         mode: 'unset',
       });
-      reportMenu(result);
+      reportMenu(result, effect);
       continue;
     }
 
@@ -473,6 +546,7 @@ export async function run(
       await withOwnInput(async () => {
         changed = await editRow(ctx, effect.row, environments, {
           screen,
+          session,
           environment: effect.environment,
         });
       });
@@ -483,8 +557,9 @@ export async function run(
   }
 
   keys.close();
-  screen.release();
-  screen.write('\n');
+  // The grid wiped the terminal on the way in; it wipes it on the way out, so the
+  // last frame does not sit above the shell prompt.
+  screen.clear();
   return 0;
 }
 

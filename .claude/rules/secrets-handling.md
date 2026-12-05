@@ -9,7 +9,8 @@ Rationale: `docs/adr/0002-values-never-leave-the-process.md`.
 
 - **Never print, log, throw or interpolate a decrypted value.** Not in an error
   message, a debug line, a spec's failure text or a snapshot. Names and
-  fingerprints only.
+  fingerprints only. The one exception is the interactive value prompt
+  (`readValue`), which echoes the value being typed (ADR-0002, amended).
 - **A value is never an argv to a child process.** It goes on stdin (see how
   `set` calls `sops set --value-stdin`).
 - **Platform error bodies pass through `src/providers/redact.mjs`** with every
