@@ -2417,8 +2417,9 @@ describe('typed values in the cell menu', () => {
       colors: false,
     }).join('\n');
 
-    expect(joined).toContain('1) true');
-    expect(joined).toContain('2) false');
+    // The pick is marked in text too: colour alone is invisible without it.
+    expect(joined).toContain('❯ 1) true');
+    expect(joined).toContain('  2) false');
     expect(joined).toContain(CELL_NOTICE.pickValue);
     expect(joined).toContain('↑↓ pick');
   });
