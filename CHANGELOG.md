@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **The value prompt follows the schema.** A variable declared `"type": "boolean"`
+  or with an `enum` in an app's `keys` file is picked from a list (arrows and
+  Enter, or the option's number); `integer` and `number` accept digits only.
+  The prompt now **echoes what is typed** instead of masking it (ADR-0002,
+  amended).
+- A shared variable declared with different types by the apps that use it is a
+  configuration error: `set` refuses it, naming the apps and types, and `audit`
+  reports a `type-conflict`.
+- The fixture gains `FEATURE_BETA` (boolean) and `WORKER_COUNT` (integer) in
+  `api`; `LOG_LEVEL` is the enum example.
+
 ## v0.3.0 — 2026-10-17
 
 - **Breaking:** the schema pass of `audit` no longer imports a Zod module. An

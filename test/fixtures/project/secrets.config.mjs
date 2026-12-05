@@ -22,6 +22,8 @@ export default {
         SERVICE_KEY_WEB:
           'Must equal web.SERVICE_KEY; web presents it on every BFF call.',
         PROXY_HOPS: 'Hop count behind the platform proxy. Defaults to false.',
+        FEATURE_BETA: 'Boolean. The grid offers true / false to pick from.',
+        WORKER_COUNT: 'Integer. The grid accepts digits only.',
       },
     },
     web: {
