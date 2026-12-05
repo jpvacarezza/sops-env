@@ -24,6 +24,8 @@ export default {
         PROXY_HOPS: 'Hop count behind the platform proxy. Defaults to false.',
         FEATURE_BETA: 'Boolean. The grid offers true / false to pick from.',
         WORKER_COUNT: 'Integer. The grid accepts digits only.',
+        TRACE_SAMPLE_RATE:
+          'Number. The grid accepts digits and one decimal point.',
       },
     },
     web: {

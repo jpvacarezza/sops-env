@@ -221,6 +221,35 @@ describe('the fixture project', () => {
     });
   });
 
+  it('takes a decimal for a number', () => {
+    expect(input('api', 'TRACE_SAMPLE_RATE')).toEqual({
+      kind: 'number',
+      integer: false,
+    });
+  });
+
+  // `pnpm try` is how these prompts get tried by hand, so every kind of input has
+  // to be reachable in it.
+  it('has an example of every kind of input', () => {
+    const kinds = new Set(
+      Object.values(resolveInputs(fixture, declarations)).map(({ input }) =>
+        input.kind === 'number'
+          ? `number:${input.integer}`
+          : input.kind === 'choice' && input.options.join() === 'true,false'
+            ? 'boolean'
+            : input.kind,
+      ),
+    );
+
+    expect([...kinds].sort()).toEqual([
+      'boolean',
+      'choice',
+      'number:false',
+      'number:true',
+      'text',
+    ]);
+  });
+
   it('offers the enum values for a variable both apps share', () => {
     expect(input('shared', 'LOG_LEVEL')).toEqual({
       kind: 'choice',
