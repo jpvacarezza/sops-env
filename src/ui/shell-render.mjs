@@ -823,7 +823,10 @@ function renderCellMenu(state, row, { columns, colors }) {
   const prompting = isPrompting(state.menu);
   // What is typed is shown as typed. A choice shows its options instead.
   const options = optionsOf(state, row);
-  const labels = options.map((value, index) => `${index + 1}) ${value}`);
+  const labels = options.map(
+    (value, index) =>
+      `${index === state.menu.pick ? '❯' : ' '} ${index + 1}) ${value}`,
+  );
   const shown = prompting && options.length === 0 ? state.menu.draft : '';
   let longest = Math.max(title.length, status.length);
   if (notice) longest = Math.max(longest, notice.length);
