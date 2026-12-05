@@ -14,8 +14,8 @@
 - A shared variable declared with different types by the apps that use it is a
   configuration error: `set` refuses it, naming the apps and types, and `audit`
   reports a `type-conflict`.
-- The fixture gains `FEATURE_BETA` (boolean) and `WORKER_COUNT` (integer) in
-  `api`; `LOG_LEVEL` is the enum example.
+- The fixture gains `FEATURE_BETA` (boolean), `WORKER_COUNT` (integer) and
+  `TRACE_SAMPLE_RATE` (number) in `api`; `LOG_LEVEL` is the enum example.
 
 ## v0.3.0 — 2026-10-17
 
