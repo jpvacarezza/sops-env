@@ -28,6 +28,7 @@ import { createScreen, fitBlock } from './screen.mjs';
 import {
   assertCleanSecrets,
   secretsDiffStat,
+  storeStatus,
   offerSync,
   writeAcrossEnvironments,
 } from '../commands/set.mjs';
@@ -108,7 +109,12 @@ export function load(ctx, { environments, withFingerprints }) {
  * in production is a mistake, and an offer to
  * do it in one keystroke is the wrong shape of convenience.
  */
-async function editRow(ctx, row, environments, { screen, environment }) {
+async function editRow(
+  ctx,
+  row,
+  environments,
+  { screen, session, environment },
+) {
   // First, so a shared variable the apps disagree on stops before anything is asked.
   const input = assertTypeConsistent(ctx, readDeclarations(ctx), row);
 
@@ -169,20 +175,39 @@ async function editRow(ctx, row, environments, { screen, environment }) {
       values,
       mode: 'set',
     },
-    { screen },
+    { screen, session },
   ).changed;
 }
 
+/** The refusal modal for a store that is dirty: what, which files, what to do. */
+function dirtyStoreAlert(ctx, dirty) {
+  return {
+    title: 'Nothing was written',
+    lines: [
+      `${ctx.store.dir}/ has uncommitted changes:`,
+      ...dirty.map((line) => `  ${line.trim()}`),
+      '',
+      'Commit them, or discard them with',
+      `git checkout -- ${ctx.store.dir}/`,
+      'and try again.',
+      '',
+      '⏎ or esc to close',
+    ],
+  };
+}
+
 /** The one place this file writes, so the reporting is in one place too. */
-function applyWrite(ctx, target, { screen, quiet = false } = {}) {
+function applyWrite(ctx, target, { screen, session, quiet = false } = {}) {
   assertWritable(ctx, target);
   // A cell write has no prompt to refuse it first, so the conflict stops it here.
   if (target.mode !== 'unset') {
     assertTypeConsistent(ctx, readDeclarations(ctx), target);
   }
-  assertCleanSecrets(ctx);
+  // The grid may write again over its own earlier writes, and only those.
+  assertCleanSecrets(ctx, { allow: session.store });
 
   const { applied, failed } = writeAcrossEnvironments(ctx, target);
+  if (applied.length > 0) session.store = storeStatus(ctx);
 
   if (!quiet) {
     for (const entry of applied) {
@@ -279,6 +304,9 @@ export async function run(
     inputs,
   });
   let keys = screen.keys();
+  // The store's git status after this session's last write; '' is the clean store
+  // the grid insisted on at the start.
+  const session = { store: '' };
 
   /** Hand raw mode back, do something that reads input its own way, take it again. */
   const withOwnInput = async (fn) => {
@@ -313,8 +341,16 @@ export async function run(
 
   const writeQuietly = (target) => {
     try {
-      return applyWrite(ctx, target, { screen, quiet: true });
+      return applyWrite(ctx, target, { screen, session, quiet: true });
     } catch (error) {
+      // A dirty store gets its own modal over this one, naming the files.
+      if (error.dirty) {
+        return {
+          changed: false,
+          notice: null,
+          alert: dirtyStoreAlert(ctx, error.dirty),
+        };
+      }
       return {
         changed: false,
         notice: String(error.message).split(/\r?\n/)[0],
@@ -329,6 +365,11 @@ export async function run(
    */
   const reportMenu = (result, { kind, row, environment }) => {
     if (result.changed) reload();
+    if (result.alert) {
+      state = { ...state, alert: result.alert };
+      paint();
+      return;
+    }
     if (state.menu) {
       const saved = result.changed && kind === 'write';
       state = {
@@ -505,6 +546,7 @@ export async function run(
       await withOwnInput(async () => {
         changed = await editRow(ctx, effect.row, environments, {
           screen,
+          session,
           environment: effect.environment,
         });
       });

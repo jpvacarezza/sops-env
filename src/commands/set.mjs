@@ -50,7 +50,7 @@ const defaultRunGit = (ctx, args) =>
  * else's uncommitted change sitting there that undo throws their work away too.
  * Refusing is also the only honest answer to "which of these edits was mine".
  */
-export function assertCleanSecrets(ctx, { runGit = defaultRunGit } = {}) {
+export function storeStatus(ctx, { runGit = defaultRunGit } = {}) {
   const result = runGit(ctx, ['status', '--porcelain', '--', ctx.store.dir]);
 
   if (result.error || result.status !== 0) {
@@ -60,18 +60,33 @@ export function assertCleanSecrets(ctx, { runGit = defaultRunGit } = {}) {
     );
   }
 
-  const dirty = (result.stdout || '')
+  return (result.stdout || '')
     .split(/\r?\n/)
-    .filter((line) => line.trim() !== '');
+    .filter((line) => line.trim() !== '')
+    .join('\n');
+}
 
-  if (dirty.length > 0) {
-    throw new Error(
-      `${ctx.store.dir}/ has uncommitted changes:\n${dirty.map((line) => `  ${line}`).join('\n')}\n` +
-        'This writes one file at a time with no transaction, so ' +
-        `\`git checkout -- ${ctx.store.dir}/\` is the undo — and it would take those ` +
-        'changes with it. Commit or discard them first.',
-    );
-  }
+/**
+ * `allow` is the status a grid session left behind by its own writes: the same
+ * status again means nobody else touched the store since, so it may write on.
+ * Without it, any change blocks. The refusal carries the dirty lines as `.dirty`.
+ */
+export function assertCleanSecrets(
+  ctx,
+  { runGit = defaultRunGit, allow = null } = {},
+) {
+  const status = storeStatus(ctx, { runGit });
+  if (status === '' || status === allow) return status;
+
+  const dirty = status.split('\n');
+  const error = new Error(
+    `${ctx.store.dir}/ has uncommitted changes:\n${dirty.map((line) => `  ${line}`).join('\n')}\n` +
+      'This writes one file at a time with no transaction, so ' +
+      `\`git checkout -- ${ctx.store.dir}/\` is the undo — and it would take those ` +
+      'changes with it. Commit or discard them first.',
+  );
+  error.dirty = dirty;
+  throw error;
 }
 
 /** Read all of stdin. Refuses a terminal, which would otherwise just hang. */
