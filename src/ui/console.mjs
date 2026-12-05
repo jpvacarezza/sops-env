@@ -503,8 +503,9 @@ export async function run(
   }
 
   keys.close();
-  screen.release();
-  screen.write('\n');
+  // The grid wiped the terminal on the way in; it wipes it on the way out, so the
+  // last frame does not sit above the shell prompt.
+  screen.clear();
   return 0;
 }
 
