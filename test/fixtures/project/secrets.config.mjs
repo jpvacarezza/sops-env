@@ -47,8 +47,8 @@ export default {
       destination: {
         provider: 'railway',
         service: {
-          staging: 'RAILWAY_SERVICE_ID_API_STAGING',
-          production: 'RAILWAY_SERVICE_ID_API_PRODUCTION',
+          staging: 'EXAMPLE_HOST_B_SERVICE_API_STAGING',
+          production: 'EXAMPLE_HOST_B_SERVICE_API_PRODUCTION',
         },
       },
     },
@@ -58,7 +58,26 @@ export default {
         keys: 'apps/web/env.schema.json',
         command: [process.execPath, here('apps/web/validate-env.mjs')],
       },
-      destination: { provider: 'vercel', project: 'VERCEL_PROJECT_ID_WEB' },
+      destination: {
+        provider: 'vercel',
+        project: 'EXAMPLE_HOST_A_PROJECT_WEB',
+      },
+    },
+  },
+  // Generic names on purpose: a real platform token in the shell
+  // must not be able to reach a platform from `pnpm try`.
+  providers: {
+    vercel: {
+      token: 'EXAMPLE_HOST_A_TOKEN',
+      team: 'EXAMPLE_HOST_A_TEAM',
+    },
+    railway: {
+      token: 'EXAMPLE_HOST_B_TOKEN',
+      project: 'EXAMPLE_HOST_B_PROJECT',
+      environment: {
+        staging: 'EXAMPLE_HOST_B_ENVIRONMENT_STAGING',
+        production: 'EXAMPLE_HOST_B_ENVIRONMENT_PRODUCTION',
+      },
     },
   },
   pairs: [
