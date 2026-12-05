@@ -19,10 +19,12 @@
  */
 import { spawnSync } from 'node:child_process';
 
+import { assertTypeConsistent } from '../model/input-kind.mjs';
 import { decryptSecretsFile, INSTALL_HINT } from '../store/decrypt.mjs';
 import { secretsFilePath } from '../store/paths.mjs';
 import { assertValidDocument } from '../store/project.mjs';
 import { ask, parseConfirm } from '../ui/prompt.mjs';
+import { readDeclarations } from './list.mjs';
 import { main as syncMain } from './sync.mjs';
 import {
   assertWritable,
@@ -383,6 +385,10 @@ export async function main(ctx, argv, { mode = 'set' } = {}) {
   try {
     target = parseSetArgs(ctx, argv, { usage });
     assertWritable(ctx, target);
+    // Before stdin is read: a conflict means no value has a type to be checked against.
+    if (mode === 'set') {
+      assertTypeConsistent(ctx, readDeclarations(ctx), target);
+    }
   } catch (error) {
     console.error(error.message);
     return 1;

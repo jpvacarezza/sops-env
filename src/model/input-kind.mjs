@@ -65,3 +65,56 @@ export function resolveInput(ctx, declarations, { scope, key }) {
 
   return { conflict: declared };
 }
+
+/** An input as an operator reads it in a message: `boolean`, `enum[a,b]`, `integer`. */
+function describe(input) {
+  if (input.kind === 'number') return input.integer ? 'integer' : 'number';
+  if (input.kind === 'text') return 'string';
+  const sorted = [...input.options].sort();
+  return JSON.stringify(sorted) === JSON.stringify(['false', 'true'])
+    ? 'boolean'
+    : `enum[${input.options.join(',')}]`;
+}
+
+const conflictMessage = (scope, key, conflict) =>
+  `${key} in "${scope}": ${conflict
+    .map(({ app, input }) => `${app} ${describe(input)}`)
+    .join(', ')}. A shared variable has one type; fix the schema keys files.`;
+
+/**
+ * The input for `(scope, key)`, or a refusal when the apps disagree on its type.
+ * Names the apps and types, never a value.
+ */
+export function assertTypeConsistent(ctx, declarations, { scope, key }) {
+  const resolved = resolveInput(ctx, declarations, { scope, key });
+
+  if (resolved.conflict) {
+    throw new Error(
+      `${conflictMessage(scope, key, resolved.conflict)} Nothing was written.`,
+    );
+  }
+
+  return resolved.input;
+}
+
+/** One `type-conflict` error per registry key whose apps disagree. For `audit`. */
+export function typeConflictFindings(ctx, declarations) {
+  return Object.entries(ctx.registry).flatMap(([scope, keys]) =>
+    keys.flatMap((key) => {
+      const { conflict } = resolveInput(ctx, declarations, { scope, key });
+
+      return conflict
+        ? [
+            {
+              code: 'type-conflict',
+              severity: 'error',
+              scope,
+              key,
+              environment: '-',
+              message: conflictMessage(scope, key, conflict),
+            },
+          ]
+        : [];
+    }),
+  );
+}

@@ -2,9 +2,14 @@ import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { registryCtx } from '../../test/helpers/ctx.mjs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { fixtureCtx, registryCtx } from '../../test/helpers/ctx.mjs';
 import {
   assertCleanSecrets,
+  main,
   offerSync,
   readStdin,
   writeAcrossEnvironments,
@@ -362,5 +367,34 @@ describe('offerSync', () => {
 
     expect(status).toBe(0);
     expect(calls.every((call) => call.argv.includes('--dry-run'))).toBe(true);
+  });
+});
+
+describe('main: a shared variable typed differently by two apps', () => {
+  it('refuses before reading stdin or running sops, naming the apps', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sops-env-types-'));
+    const keys = join(dir, 'web.schema.json');
+    writeFileSync(
+      keys,
+      JSON.stringify({ properties: { LOG_LEVEL: { type: 'string' } } }),
+    );
+    const ctx = fixtureCtx({
+      apps: {
+        api: {
+          scopes: ['shared', 'api'],
+          schema: { keys: 'apps/api/env.schema.json' },
+        },
+        web: { scopes: ['shared', 'web'], schema: { keys } },
+      },
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const code = await main(ctx, ['staging', 'shared', 'LOG_LEVEL']);
+
+    expect(code).toBe(1);
+    expect(error.mock.calls.flat().join('\n')).toMatch(
+      /LOG_LEVEL in "shared": api enum\[.*\], web string/,
+    );
+    error.mockRestore();
   });
 });
