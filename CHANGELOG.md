@@ -11,6 +11,12 @@
   `integer`, `enum[...]`, `string`, or `conflict` naming the apps).
 - The header's error and warning counts are no longer cut off when the pane is
   open; they move to the line below when they do not fit beside the title.
+- **The grid edits in place.** ⏎ on a variable jumps into the pane at its first
+  environment; ⏎ on an environment opens a modal with the current value ready to
+  edit (text, list for an enum or boolean, digits for a number). ⏎ saves it if it
+  changed, Esc closes without writing, and below the editor only **Clear value**
+  and **Copy value** remain — `Set value` is gone. Tab (or the arrows past an
+  end) moves between the editor and those two.
 - Quitting the grid clears the screen, as opening it already did, so the last
   frame no longer stays above the shell prompt.
 - A shared variable declared with different types by the apps that use it is a

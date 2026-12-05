@@ -32,6 +32,8 @@ export {
   CELL_ACTIONS,
   CELL_STATUS,
   CELL_NOTICE,
+  cellMenu,
+  hasEditor,
   isComplete,
   rowId,
   buildRows,

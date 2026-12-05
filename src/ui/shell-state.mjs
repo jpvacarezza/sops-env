@@ -7,9 +7,8 @@ import { columnWidths, split } from './shell-layout.mjs';
 
 export const SEVERITY_RANK = { error: 2, warn: 1 };
 
-/** What ⏎ on a pane environment offers, in the order they are drawn. */
+/** What the cell modal offers below the value editor, in the order drawn. */
 export const CELL_ACTIONS = [
-  { id: 'set', label: 'Set value' },
   { id: 'clear', label: 'Clear value' },
   { id: 'copy', label: 'Copy value' },
 ];
@@ -22,13 +21,12 @@ export const CELL_STATUS = {
   unset: 'Not set in the environment',
 };
 
-/** What Set / Clear / Copy report inside the menu, never under the grid. */
+/** What the modal reports about the cell, never under the grid. */
 export const CELL_NOTICE = {
-  typeValue: 'Type the value, then Enter. Esc to cancel.',
-  typeNumber: 'Type a number, then Enter. Esc to cancel.',
-  pickValue: 'Pick with ↑↓ or its number, then Enter. Esc to cancel.',
   badNumber: 'Not a complete number yet; nothing written.',
   typeConflict: 'Its apps declare different types; see audit. Nothing written.',
+  unreadable: 'No key for this environment, so the value cannot be read.',
+  notAnOption: 'The current value is not one of the options.',
   empty: 'Empty value; nothing written.',
   set: 'Set.',
   cleared: 'Cleared.',
@@ -37,12 +35,53 @@ export const CELL_NOTICE = {
   noCopy: 'No readable value to copy.',
 };
 
-function newCellMenu(overrides = {}) {
-  return { selected: 0, notice: null, draft: null, ...overrides };
+/** Whether the modal has a value editor: not when the type conflicts or no key reads it. */
+export function hasEditor(menu) {
+  return typeof menu?.draft === 'string';
 }
 
-export function isPrompting(menu) {
-  return typeof menu?.draft === 'string';
+/**
+ * The modal over the focused cell, its editor filled with the current value.
+ *
+ * `current` is the decrypted value (or undefined). `original` is what the editor
+ * started from, so Enter can tell a change from a keystroke that changed nothing.
+ * Focus starts in the editor; without one it starts on the actions.
+ */
+export function cellMenu(state, current, notice = null) {
+  const row = selectedRow(state);
+  const environment = state.environments[state.cursor];
+  const present = Boolean(row.cells[environment]?.present);
+  const resolved = inputOf(state);
+  const base = {
+    focus: 'actions',
+    selected: 0,
+    notice,
+    draft: null,
+    original: null,
+  };
+
+  if (resolved.conflict) return { ...base, notice: CELL_NOTICE.typeConflict };
+  if (present && current == null) {
+    return { ...base, notice: notice ?? CELL_NOTICE.unreadable };
+  }
+
+  const { input } = resolved;
+  const original = present ? String(current) : null;
+  if (input.kind === 'choice') {
+    const found = input.options.indexOf(original);
+    const pick = Math.max(0, found);
+    return {
+      ...base,
+      focus: 'editor',
+      draft: input.options[pick],
+      pick,
+      original,
+      notice:
+        notice ??
+        (original !== null && found < 0 ? CELL_NOTICE.notAnOption : null),
+    };
+  }
+  return { ...base, focus: 'editor', draft: original ?? '', original };
 }
 
 /**
@@ -242,7 +281,11 @@ const PAGE = 10;
  * put "remove this variable from an environment" one keystroke away from the
  * arrow keys.
  */
-export function reduce(state, key, { columns = Infinity } = {}) {
+export function reduce(
+  state,
+  key,
+  { columns = Infinity, read = () => undefined } = {},
+) {
   if (state.menu) return reduceMenu(state, key);
 
   const cleared = { ...state, message: null };
@@ -288,14 +331,18 @@ export function reduce(state, key, { columns = Infinity } = {}) {
     case 'left':
       return { state: { ...cleared, pane: 'grid' }, effect: null };
 
-    // `⏎` in the pane opens a menu over the focused environment, because that
-    // keystroke already named which cell. Asking 1/2/3 again would be the same
-    // question. In the panel below there is no focused environment, so `⏎` still
-    // writes the row and the prompt asks. In the grid it is deliberately unused.
+    // `⏎` on a variable jumps into the pane at its first environment; `⏎` on an
+    // environment opens the modal with its value ready to edit. In the panel
+    // below there is no focused environment, so `⏎` still writes the row and the
+    // prompt asks.
     case 'enter':
       if (inDetail) {
+        const environment = cleared.environments[cleared.cursor];
         return {
-          state: { ...cleared, menu: newCellMenu() },
+          state: {
+            ...cleared,
+            menu: cellMenu(cleared, read(selectedRow(cleared), environment)),
+          },
           effect: null,
         };
       }
@@ -307,10 +354,7 @@ export function reduce(state, key, { columns = Infinity } = {}) {
       }
       if (pane) {
         return {
-          state: {
-            ...cleared,
-            message: '→ into the pane, then ⏎ for the cell menu.',
-          },
+          state: { ...cleared, pane: 'detail', cursor: 0, revealed: null },
           effect: null,
         };
       }
@@ -342,99 +386,65 @@ export function reduce(state, key, { columns = Infinity } = {}) {
 }
 
 /**
- * The cell menu is its own mode: arrows pick an action, they do not move the
- * grid or the pane. Escape closes it. Set collects the value inside the dialog;
- * Clear and Copy keep it open and report there, so nothing lands under the grid.
+ * The cell modal is its own mode: the keys drive the editor and the actions, not
+ * the grid or the pane. Focus is the editor or one of the actions; Tab, and the
+ * arrows past an end, move between them. Escape closes without writing, so an
+ * edit is only ever kept by ⏎ on the editor.
  */
 function reduceMenu(state, key) {
-  if (isPrompting(state.menu)) return reduceDraft(state, key);
+  const { menu } = state;
+  const editing = menu.focus === 'editor' && hasEditor(menu);
+  // The slots focus can sit on, in order: the editor (if any), then the actions.
+  const slots = (hasEditor(menu) ? 1 : 0) + CELL_ACTIONS.length;
+  const offset = hasEditor(menu) ? 1 : 0;
+  const slot = editing ? 0 : menu.selected + offset;
+  const focusSlot = (next) => {
+    const at = ((next % slots) + slots) % slots;
+    return {
+      state: {
+        ...state,
+        menu:
+          hasEditor(menu) && at === 0
+            ? { ...menu, focus: 'editor' }
+            : { ...menu, focus: 'actions', selected: at - offset },
+      },
+      effect: null,
+    };
+  };
 
-  const count = CELL_ACTIONS.length;
-  const at = (selected) => ({
-    ...state,
-    menu: { ...state.menu, selected },
-  });
+  if (key.name === 'escape')
+    return { state: { ...state, menu: null }, effect: null };
+  if (key.name === 'cancel') return { state, effect: { kind: 'quit' } };
+  if (key.name === 'tab') return focusSlot(slot + 1);
+
+  if (editing) return reduceEditor(state, key, focusSlot);
 
   switch (key.name) {
     case 'up':
-      return {
-        state: at((state.menu.selected + count - 1) % count),
-        effect: null,
-      };
+      return focusSlot(slot - 1);
     case 'down':
-      return {
-        state: at((state.menu.selected + 1) % count),
-        effect: null,
-      };
+      return focusSlot(slot + 1);
     case 'enter': {
-      const action = CELL_ACTIONS[state.menu.selected];
+      const action = CELL_ACTIONS[menu.selected];
       const row = selectedRow(state);
       const environment = state.environments[state.cursor];
+      // The modal already says the cell is empty; a second line under the frozen
+      // grid was the same fact off the dialog.
+      if (!row.cells[environment]?.present) return { state, effect: null };
 
-      if (action.id === 'set') {
-        const resolved = inputOf(state);
-        if (resolved.conflict) {
-          return {
-            state: {
-              ...state,
-              menu: { ...state.menu, notice: CELL_NOTICE.typeConflict },
-            },
-            effect: null,
-          };
-        }
-        const { input } = resolved;
-        const opened =
-          input.kind === 'choice'
-            ? {
-                draft: input.options[0],
-                pick: 0,
-                notice: CELL_NOTICE.pickValue,
-              }
-            : {
-                draft: '',
-                notice:
-                  input.kind === 'number'
-                    ? CELL_NOTICE.typeNumber
-                    : CELL_NOTICE.typeValue,
-              };
-        return {
-          state: { ...state, menu: { ...state.menu, ...opened } },
-          effect: null,
-        };
-      }
-      const present = Boolean(row.cells[environment]?.present);
-      // The modal already says the cell is empty. Dropping to a line under the
-      // frozen grid (`is not set in production`) plus `⏎ to go back` was that
-      // same fact a second time, off the dialog.
-      if (!present && (action.id === 'clear' || action.id === 'copy')) {
-        return { state, effect: null };
-      }
-      if (action.id === 'clear') {
-        return {
-          state: {
-            ...state,
-            menu: { ...state.menu, notice: null },
-          },
-          effect: { kind: 'unset', row, environment },
-        };
-      }
       return {
-        state: {
-          ...state,
-          menu: { ...state.menu, notice: null },
+        state: { ...state, menu: { ...menu, notice: null } },
+        effect: {
+          kind: action.id === 'clear' ? 'unset' : 'copy',
+          row,
+          environment,
         },
-        effect: { kind: 'copy', row, environment },
       };
     }
-    case 'escape':
-      return { state: { ...state, menu: null }, effect: null };
-    case 'cancel':
-      return { state, effect: { kind: 'quit' } };
     case 'char':
-      if (key.char.toLowerCase() === 'q') {
-        return { state, effect: { kind: 'quit' } };
-      }
-      return { state, effect: null };
+      return key.char.toLowerCase() === 'q'
+        ? { state, effect: { kind: 'quit' } }
+        : { state, effect: null };
     default:
       return { state, effect: null };
   }
@@ -446,81 +456,71 @@ function inputOf(state) {
   return state.inputs?.[`${row?.scope}.${row?.key}`] ?? { input: TEXT };
 }
 
-/** The menu with the prompt closed: no draft, no pick, no notice. */
-function closeDraft(menu) {
-  const { pick: _pick, ...rest } = menu;
-  return { ...rest, draft: null, notice: null };
-}
-
 /**
- * Set value, typed in the dialog and echoed as it is typed. What can be typed
- * follows the variable's input kind: any text, digits only for a number, or a
- * pick from a list. Escape returns to the menu without writing.
+ * The value editor. What can be typed follows the variable's input kind: any
+ * text, digits only for a number, or a pick from a list. ⏎ writes the value if
+ * it differs from what the editor opened with.
  */
-function reduceDraft(state, key) {
-  const { draft } = state.menu;
+function reduceEditor(state, key, focusSlot) {
+  const { menu } = state;
+  const { draft } = menu;
   const { input } = inputOf(state);
-  // Typing again drops a refusal: the notice goes back to the kind's own prompt.
-  const prompting =
-    input.kind === 'number' ? CELL_NOTICE.typeNumber : CELL_NOTICE.typeValue;
-  const setDraft = (next, notice = prompting) => ({
-    ...state,
-    menu: { ...state.menu, draft: next, notice },
+  const edit = (patch) => ({
+    state: { ...state, menu: { ...menu, notice: null, ...patch } },
+    effect: null,
   });
-  const write = (value) => ({
-    state: { ...state, menu: closeDraft(state.menu) },
-    effect: {
-      kind: 'write',
-      row: selectedRow(state),
-      environment: state.environments[state.cursor],
-      value,
-    },
+  const refuse = (notice) => ({
+    state: { ...state, menu: { ...menu, notice } },
+    effect: null,
   });
-
-  if (key.name === 'escape') {
-    return { state: { ...state, menu: closeDraft(state.menu) }, effect: null };
-  }
-  if (key.name === 'cancel') return { state, effect: { kind: 'quit' } };
+  const commit = (value) =>
+    value === menu.original
+      ? refuse(CELL_NOTICE.unchanged)
+      : {
+          state,
+          effect: {
+            kind: 'write',
+            row: selectedRow(state),
+            environment: state.environments[state.cursor],
+            value,
+          },
+        };
 
   if (input.kind === 'choice') {
     const { options } = input;
-    const pick = state.menu.pick ?? 0;
-    const moved = (to) => ({
-      state: {
-        ...state,
-        menu: { ...state.menu, pick: to, draft: options[to] },
-      },
-      effect: null,
-    });
+    const pick = menu.pick ?? 0;
+    const picked = (to) => edit({ pick: to, draft: options[to] });
     const digit = key.name === 'char' ? Number(key.char) : 0;
 
-    if (key.name === 'enter') return write(options[pick]);
-    if (key.name === 'down')
-      return moved(Math.min(options.length - 1, pick + 1));
-    if (key.name === 'up') return moved(Math.max(0, pick - 1));
+    if (key.name === 'enter') return commit(options[pick]);
+    // Past the last option the arrow leaves the list for the actions.
+    if (key.name === 'down') {
+      return pick === options.length - 1 ? focusSlot(1) : picked(pick + 1);
+    }
+    if (key.name === 'up') return picked(Math.max(0, pick - 1));
     if (Number.isInteger(digit) && digit >= 1 && digit <= options.length) {
-      return write(options[digit - 1]);
+      return picked(digit - 1);
     }
     return { state, effect: null };
   }
 
   switch (key.name) {
+    case 'down':
+      return focusSlot(1);
     case 'enter':
-      if (draft === '') {
-        return { state: setDraft(draft, CELL_NOTICE.empty), effect: null };
-      }
+      if (draft === '') return refuse(CELL_NOTICE.empty);
       if (input.kind === 'number' && !numberComplete(draft, input.integer)) {
-        return { state: setDraft(draft, CELL_NOTICE.badNumber), effect: null };
+        return refuse(CELL_NOTICE.badNumber);
       }
-      return write(draft);
+      return commit(draft);
     case 'backspace': {
       const points = Array.from(draft);
       if (points.length === 0) return { state, effect: null };
-      return { state: setDraft(points.slice(0, -1).join('')), effect: null };
+      return edit({ draft: points.slice(0, -1).join('') });
     }
     case 'space':
       if (input.kind === 'number') return { state, effect: null };
-      return { state: setDraft(`${draft} `), effect: null };
+      return edit({ draft: `${draft} ` });
     case 'char':
       if (
         input.kind === 'number' &&
@@ -528,7 +528,7 @@ function reduceDraft(state, key) {
       ) {
         return { state, effect: null };
       }
-      return { state: setDraft(`${draft}${key.char}`), effect: null };
+      return edit({ draft: `${draft}${key.char}` });
     default:
       return { state, effect: null };
   }

@@ -41,13 +41,14 @@ import {
   selectedIndex,
   visibleRows,
   CELL_NOTICE,
+  cellMenu,
 } from './shell.mjs';
 
 export const usage = (ctx) => `Usage: sops-env [environment...]
 
 The grid, navigable. Needs a terminal.
 
-  ↑↓        move            ⏎  cell menu in the pane (set / clear / copy)
+  ↑↓        move            ⏎  into the pane, then edit the value (clear / copy below)
   ←→        move between the grid and the pane
   v         real values
   c         compare cells by hex fingerprint, without showing a value
@@ -321,14 +322,20 @@ export async function run(
     }
   };
 
-  const reportMenu = (result) => {
-    state = {
-      ...state,
-      menu: state.menu
-        ? { ...state.menu, draft: null, notice: result.notice }
-        : state.menu,
-    };
+  /**
+   * Report a write inside the modal. A write that landed reopens the editor on the
+   * value now in the store; one that did not keeps what was typed.
+   */
+  const reportMenu = (result, { row, environment }) => {
     if (result.changed) reload();
+    if (state.menu) {
+      state = {
+        ...state,
+        menu: result.changed
+          ? cellMenu(state, cellValue(environment, row), result.notice)
+          : { ...state.menu, notice: result.notice },
+      };
+    }
     paint();
   };
 
@@ -396,6 +403,7 @@ export async function run(
     // depends on whether there is room for a pane, and only the terminal knows.
     const { state: next, effect } = reduce(state, key, {
       columns: output.columns,
+      read: (row, environment) => cellValue(environment, row),
     });
     state = next;
 
@@ -473,7 +481,7 @@ export async function run(
         values: { [effect.environment]: effect.value },
         mode: 'set',
       });
-      reportMenu(result);
+      reportMenu(result, effect);
       continue;
     }
 
@@ -484,7 +492,7 @@ export async function run(
         key: effect.row.key,
         mode: 'unset',
       });
-      reportMenu(result);
+      reportMenu(result, effect);
       continue;
     }
 
