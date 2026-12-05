@@ -75,9 +75,21 @@ describe('readSchemaDeclarations', () => {
     });
 
     expect(readSchemaDeclarations(source)).toEqual({
-      DATABASE_URL: { presence: 'required', defaultLiteral: null },
-      PORT: { presence: 'default', defaultLiteral: '6003' },
-      MONITORING_DSN: { presence: 'optional', defaultLiteral: null },
+      DATABASE_URL: {
+        presence: 'required',
+        defaultLiteral: null,
+        input: { kind: 'text' },
+      },
+      PORT: {
+        presence: 'default',
+        defaultLiteral: '6003',
+        input: { kind: 'text' },
+      },
+      MONITORING_DSN: {
+        presence: 'optional',
+        defaultLiteral: null,
+        input: { kind: 'text' },
+      },
     });
   });
 
@@ -98,6 +110,7 @@ describe('readSchemaDeclarations', () => {
     expect(readSchemaDeclarations(source).PROXY_HOPS).toEqual({
       presence: 'default',
       defaultLiteral: 'false',
+      input: { kind: 'text' },
     });
   });
 
@@ -109,6 +122,16 @@ describe('readSchemaDeclarations', () => {
     expect(readSchemaDeclarations(source).ENABLED_COUNTRIES).toEqual({
       presence: 'default',
       defaultLiteral: '',
+      input: { kind: 'text' },
+    });
+  });
+
+  it('reads how a variable is typed, so the prompt can follow it', () => {
+    const source = schema({ properties: { A: { type: 'boolean' } } });
+
+    expect(readSchemaDeclarations(source).A.input).toEqual({
+      kind: 'choice',
+      options: ['true', 'false'],
     });
   });
 
