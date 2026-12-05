@@ -26,6 +26,7 @@ import {
   placeholderFindings,
 } from '../model/invariants.mjs';
 import { readDeclarations } from './list.mjs';
+import { typeConflictFindings } from '../model/input-kind.mjs';
 import { buildMatrix } from '../model/matrix.mjs';
 import { secretsFilePath } from '../store/paths.mjs';
 import {
@@ -123,12 +124,9 @@ export function auditEnvironments(
 
   // Presence lives in the same report, so one command answers "is the store
   // sound?" instead of two half-answers.
-  const matrix = buildMatrix(ctx, {
-    environments,
-    inventories,
-    declarations: readDeclarations(ctx),
-  });
-  findings.push(...matrix.findings);
+  const declarations = readDeclarations(ctx);
+  const matrix = buildMatrix(ctx, { environments, inventories, declarations });
+  findings.push(...matrix.findings, ...typeConflictFindings(ctx, declarations));
 
   if (withSchema) {
     notes.push(

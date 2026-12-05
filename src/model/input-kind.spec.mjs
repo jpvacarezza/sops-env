@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { inputKind, resolveInput } from './input-kind.mjs';
+import {
+  assertTypeConsistent,
+  inputKind,
+  resolveInput,
+  typeConflictFindings,
+} from './input-kind.mjs';
 
 const TEXT = { kind: 'text' };
 const BOOLEAN = { kind: 'choice', options: ['true', 'false'] };
@@ -140,5 +145,56 @@ describe('resolveInput', () => {
     expect(
       resolveInput(ctx, declarations, { scope: 'shared', key: 'N' }),
     ).toHaveProperty('conflict');
+  });
+});
+
+const conflictCtx = {
+  ...ctx,
+  registry: { shared: ['LOG_LEVEL', 'FLAG'], api: [], web: [] },
+};
+const ENUM = { kind: 'choice', options: ['debug', 'info'] };
+const conflicting = {
+  api: { LOG_LEVEL: { input: ENUM }, FLAG: { input: BOOLEAN } },
+  web: { LOG_LEVEL: { input: TEXT }, FLAG: { input: BOOLEAN } },
+};
+
+describe('assertTypeConsistent', () => {
+  it('returns the resolved input when the apps agree', () => {
+    expect(
+      assertTypeConsistent(conflictCtx, conflicting, {
+        scope: 'shared',
+        key: 'FLAG',
+      }),
+    ).toEqual(BOOLEAN);
+  });
+
+  it('names the key, the scope, each app and its type on a conflict', () => {
+    expect(() =>
+      assertTypeConsistent(conflictCtx, conflicting, {
+        scope: 'shared',
+        key: 'LOG_LEVEL',
+      }),
+    ).toThrow(
+      /LOG_LEVEL in "shared": api enum\[debug,info\], web string.*Nothing was written/s,
+    );
+  });
+});
+
+describe('typeConflictFindings', () => {
+  it('reports one error per conflicting key and none for agreeing ones', () => {
+    const findings = typeConflictFindings(conflictCtx, conflicting);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      code: 'type-conflict',
+      severity: 'error',
+      scope: 'shared',
+      key: 'LOG_LEVEL',
+    });
+    expect(findings[0].message).toMatch(/api enum\[debug,info\], web string/);
+  });
+
+  it('is empty when nothing conflicts', () => {
+    expect(typeConflictFindings(conflictCtx, { api: {}, web: {} })).toEqual([]);
   });
 });

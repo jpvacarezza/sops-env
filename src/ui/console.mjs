@@ -20,6 +20,7 @@ import {
   placeholderFindings,
 } from '../model/invariants.mjs';
 import { buildMatrix, countBySeverity } from '../model/matrix.mjs';
+import { assertTypeConsistent } from '../model/input-kind.mjs';
 import { destinationFor } from '../model/sync-plan.mjs';
 import { secretsFilePath } from '../store/paths.mjs';
 import { ask, parseConfirm, parseMultiChoice, readHidden } from './prompt.mjs';
@@ -107,6 +108,9 @@ export function load(ctx, { environments, withFingerprints }) {
  * do it in one keystroke is the wrong shape of convenience.
  */
 async function editRow(ctx, row, environments, { screen, environment }) {
+  // First, so a shared variable the apps disagree on stops before anything is asked.
+  assertTypeConsistent(ctx, readDeclarations(ctx), row);
+
   screen.write('\n');
   screen.write(`  ${row.scope}.${row.key}\n`);
 
