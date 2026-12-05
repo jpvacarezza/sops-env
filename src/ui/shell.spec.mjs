@@ -399,11 +399,11 @@ describe('opening and editing', () => {
     });
   });
 
-  it('writes nothing when Enter finds the value as it opened', () => {
+  it('closes without writing when Enter finds the value as it opened', () => {
     const { state, effect } = press(press(inPane(), 'enter').state, 'enter');
 
     expect(effect).toBeNull();
-    expect(state.menu.notice).toBe(CELL_NOTICE.unchanged);
+    expect(state.menu).toBeNull();
   });
 
   it('keeps the value case and spaces, and does not quit on q while typing', () => {
@@ -439,19 +439,27 @@ describe('opening and editing', () => {
     expect(state.pane).toBe('detail');
   });
 
-  it('moves focus between the editor and the actions with Tab and the arrows', () => {
+  it('walks the editor and the actions as one list, stopping at both ends', () => {
     const opened = press(inPane(), 'enter').state;
-    const onClear = press(opened, 'tab').state;
+    const onClear = press(opened, 'down').state;
     const onCopy = press(onClear, 'down').state;
 
     expect(onClear.menu).toMatchObject({ focus: 'actions', selected: 0 });
     expect(onCopy.menu).toMatchObject({ focus: 'actions', selected: 1 });
-    expect(press(onCopy, 'down').state.menu.focus).toBe('editor');
+    expect(press(onCopy, 'down').state.menu).toMatchObject({ selected: 1 });
+    expect(press(onCopy, 'up').state.menu).toMatchObject({ selected: 0 });
     expect(press(onClear, 'up').state.menu.focus).toBe('editor');
-    expect(press(opened, 'down').state.menu).toMatchObject({
-      focus: 'actions',
-      selected: 0,
-    });
+    expect(press(opened, 'up').state.menu.focus).toBe('editor');
+  });
+
+  it('cycles through the editor and the actions with Tab', () => {
+    const opened = press(inPane(), 'enter').state;
+    const onClear = press(opened, 'tab').state;
+    const onCopy = press(onClear, 'tab').state;
+
+    expect(onClear.menu).toMatchObject({ focus: 'actions', selected: 0 });
+    expect(onCopy.menu).toMatchObject({ focus: 'actions', selected: 1 });
+    expect(press(onCopy, 'tab').state.menu.focus).toBe('editor');
   });
 
   it('clears on the first action and copies on the second', () => {
@@ -2318,17 +2326,27 @@ describe('typed values in the cell menu', () => {
       });
     });
 
-    it('moves with the arrows, and stops at both ends', () => {
-      const down = press(prompt(BOOLEAN, 'true'), 'down').state;
-      expect(down.menu).toMatchObject({ draft: 'false', pick: 1 });
-      expect(press(down, 'down').state.menu).toMatchObject({
+    it('walks the options into the actions and back up, stopping at both ends', () => {
+      const top = prompt(BOOLEAN, 'true');
+      const last = press(top, 'down').state;
+      expect(last.menu).toMatchObject({ draft: 'false', pick: 1 });
+
+      const onClear = press(last, 'down').state;
+      const onCopy = press(onClear, 'down').state;
+      expect(onClear.menu).toMatchObject({ focus: 'actions', selected: 0 });
+      expect(onCopy.menu).toMatchObject({ focus: 'actions', selected: 1 });
+      expect(press(onCopy, 'down').state.menu).toMatchObject({ selected: 1 });
+
+      // Back up lands on the last option, and the way on up reaches the first.
+      const back = press(press(onCopy, 'up').state, 'up').state;
+      expect(back.menu).toMatchObject({
         focus: 'editor',
         pick: 1,
+        draft: 'false',
       });
-      expect(press(press(down, 'up').state, 'up').state.menu).toMatchObject({
-        draft: 'true',
-        pick: 0,
-      });
+      const first = press(back, 'up').state;
+      expect(first.menu).toMatchObject({ pick: 0, draft: 'true' });
+      expect(press(first, 'up').state.menu).toMatchObject({ pick: 0 });
     });
 
     it('writes the highlighted option on Enter, only if it changed', () => {

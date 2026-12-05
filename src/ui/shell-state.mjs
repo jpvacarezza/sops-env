@@ -412,18 +412,37 @@ function reduceMenu(state, key) {
     };
   };
 
+  // Arrows walk the editor and the actions as one list and stop at its ends;
+  // Tab, below, cycles. Coming back up into a list lands on its last option.
+  const step = (delta) => {
+    const moved = focusSlot(Math.min(slots - 1, Math.max(0, slot + delta)));
+    const { menu: next } = moved.state;
+    const options = optionsOf(state);
+    if (next.focus === 'editor' && options.length > 0 && delta < 0) {
+      const last = options.length - 1;
+      return {
+        ...moved,
+        state: {
+          ...state,
+          menu: { ...next, pick: last, draft: options[last] },
+        },
+      };
+    }
+    return moved;
+  };
+
   if (key.name === 'escape')
     return { state: { ...state, menu: null }, effect: null };
   if (key.name === 'cancel') return { state, effect: { kind: 'quit' } };
   if (key.name === 'tab') return focusSlot(slot + 1);
 
-  if (editing) return reduceEditor(state, key, focusSlot);
+  if (editing) return reduceEditor(state, key, step);
 
   switch (key.name) {
     case 'up':
-      return focusSlot(slot - 1);
+      return step(-1);
     case 'down':
-      return focusSlot(slot + 1);
+      return step(1);
     case 'enter': {
       const action = CELL_ACTIONS[menu.selected];
       const row = selectedRow(state);
@@ -451,6 +470,12 @@ function reduceMenu(state, key) {
 }
 
 /** How the value prompt takes the selected row: `{ input }`, or `{ conflict }`. */
+/** The options of the choice being edited, or none for text and numbers. */
+function optionsOf(state) {
+  const { input } = inputOf(state);
+  return input.kind === 'choice' ? input.options : [];
+}
+
 function inputOf(state) {
   const row = selectedRow(state);
   return state.inputs?.[`${row?.scope}.${row?.key}`] ?? { input: TEXT };
@@ -461,7 +486,7 @@ function inputOf(state) {
  * text, digits only for a number, or a pick from a list. ⏎ writes the value if
  * it differs from what the editor opened with.
  */
-function reduceEditor(state, key, focusSlot) {
+function reduceEditor(state, key, step) {
   const { menu } = state;
   const { draft } = menu;
   const { input } = inputOf(state);
@@ -475,7 +500,7 @@ function reduceEditor(state, key, focusSlot) {
   });
   const commit = (value) =>
     value === menu.original
-      ? refuse(CELL_NOTICE.unchanged)
+      ? { state: { ...state, menu: null }, effect: null }
       : {
           state,
           effect: {
@@ -493,9 +518,10 @@ function reduceEditor(state, key, focusSlot) {
     const digit = key.name === 'char' ? Number(key.char) : 0;
 
     if (key.name === 'enter') return commit(options[pick]);
-    // The list stops at both ends; Tab is what leaves it.
-    if (key.name === 'down')
-      return picked(Math.min(options.length - 1, pick + 1));
+    // Down past the last option leaves the list for the actions; up stops at the first.
+    if (key.name === 'down') {
+      return pick === options.length - 1 ? step(1) : picked(pick + 1);
+    }
     if (key.name === 'up') return picked(Math.max(0, pick - 1));
     if (Number.isInteger(digit) && digit >= 1 && digit <= options.length) {
       return picked(digit - 1);
@@ -505,7 +531,7 @@ function reduceEditor(state, key, focusSlot) {
 
   switch (key.name) {
     case 'down':
-      return focusSlot(1);
+      return step(1);
     case 'enter':
       if (draft === '') return refuse(CELL_NOTICE.empty);
       if (input.kind === 'number' && !numberComplete(draft, input.integer)) {
