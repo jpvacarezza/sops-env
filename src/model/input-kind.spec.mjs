@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { fixtureCtx } from '../../test/helpers/ctx.mjs';
+import { readDeclarations } from '../commands/list.mjs';
 import {
   assertTypeConsistent,
   inputKind,
@@ -196,5 +198,38 @@ describe('typeConflictFindings', () => {
 
   it('is empty when nothing conflicts', () => {
     expect(typeConflictFindings(conflictCtx, { api: {}, web: {} })).toEqual([]);
+  });
+});
+
+describe('the fixture project', () => {
+  const fixture = fixtureCtx();
+  const declarations = readDeclarations(fixture);
+  const input = (scope, key) =>
+    resolveInput(fixture, declarations, { scope, key }).input;
+
+  it('offers true / false for a boolean', () => {
+    expect(input('api', 'FEATURE_BETA')).toEqual(BOOLEAN);
+  });
+
+  it('takes digits only for an integer', () => {
+    expect(input('api', 'WORKER_COUNT')).toEqual({
+      kind: 'number',
+      integer: true,
+    });
+  });
+
+  it('offers the enum values for a variable both apps share', () => {
+    expect(input('shared', 'LOG_LEVEL')).toEqual({
+      kind: 'choice',
+      options: ['debug', 'info', 'warn', 'error'],
+    });
+  });
+
+  it('keeps a string that merely looks like a boolean as text', () => {
+    expect(input('api', 'PROXY_HOPS')).toEqual(TEXT);
+  });
+
+  it('has no type conflict', () => {
+    expect(typeConflictFindings(fixture, declarations)).toEqual([]);
   });
 });
