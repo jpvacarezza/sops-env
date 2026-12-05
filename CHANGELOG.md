@@ -7,6 +7,10 @@
   Enter, or the option's number); `integer` and `number` accept digits only.
   The prompt now **echoes what is typed** instead of masking it (ADR-0002,
   amended).
+- The grid's detail pane shows each variable's `type` under `schema` (`boolean`,
+  `integer`, `enum[...]`, `string`, or `conflict` naming the apps).
+- The header's error and warning counts are no longer cut off when the pane is
+  open; they move to the line below when they do not fit beside the title.
 - A shared variable declared with different types by the apps that use it is a
   configuration error: `set` refuses it, naming the apps and types, and `audit`
   reports a `type-conflict`.

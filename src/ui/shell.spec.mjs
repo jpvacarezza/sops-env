@@ -2435,6 +2435,57 @@ describe('typed values in the cell menu', () => {
   });
 });
 
+describe('the header and the type row of the pane', () => {
+  const BOOLEAN = { kind: 'choice', options: ['true', 'false'] };
+  const pane = (inputs) =>
+    renderShell({ ...tall(), inputs }, { columns: 140, colors: false }).join(
+      '\n',
+    );
+
+  // The line is capped to the grid, which is narrow while the pane is up, and the
+  // counts at its end were what got cut: `0 error(…`.
+  it('never cuts the error counts, even with the pane open', () => {
+    const joined = renderShell(start(), {
+      columns: paneNeed(start()),
+      counts: { error: 1, warn: 1 },
+      colors: false,
+    }).join('\n');
+
+    expect(joined).toContain('1 error(s) · 1 warning(s)');
+    expect(joined).not.toContain('(…');
+  });
+
+  it('names the type under the schema', () => {
+    expect(pane({ 'api.A_REQ': { input: BOOLEAN } })).toMatch(
+      /schema\s+required[^\n]*\n[^\n]*type\s+boolean/,
+    );
+  });
+
+  it('lists the values of an enum', () => {
+    const joined = pane({
+      'api.A_REQ': {
+        input: { kind: 'choice', options: ['debug', 'info'] },
+      },
+    });
+
+    expect(joined).toMatch(/type\s+enum\[debug,info\]/);
+  });
+
+  it('says so when the apps disagree on the type', () => {
+    const joined = pane({
+      'api.A_REQ': {
+        conflict: [
+          { app: 'api', input: BOOLEAN },
+          { app: 'web', input: { kind: 'text' } },
+        ],
+      },
+    });
+
+    expect(joined).toMatch(/type\s+conflict/);
+    expect(joined).toContain('api boolean');
+  });
+});
+
 describe('overlayBlock', () => {
   it('places the block in the middle and leaves other lines alone', () => {
     const sample = ['aaaaaa', 'bbbbbb', 'cccccc', 'dddddd', 'eeeeee'];

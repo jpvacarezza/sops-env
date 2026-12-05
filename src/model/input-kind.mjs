@@ -67,7 +67,7 @@ export function resolveInput(ctx, declarations, { scope, key }) {
 }
 
 /** An input as an operator reads it in a message: `boolean`, `enum[a,b]`, `integer`. */
-function describe(input) {
+export function describeInput(input) {
   if (input.kind === 'number') return input.integer ? 'integer' : 'number';
   if (input.kind === 'text') return 'string';
   const sorted = [...input.options].sort();
@@ -76,10 +76,12 @@ function describe(input) {
     : `enum[${input.options.join(',')}]`;
 }
 
+/** The apps and the type each declares: `api boolean, web string`. */
+export const describeConflict = (conflict) =>
+  conflict.map(({ app, input }) => `${app} ${describeInput(input)}`).join(', ');
+
 const conflictMessage = (scope, key, conflict) =>
-  `${key} in "${scope}": ${conflict
-    .map(({ app, input }) => `${app} ${describe(input)}`)
-    .join(', ')}. A shared variable has one type; fix the schema keys files.`;
+  `${key} in "${scope}": ${describeConflict(conflict)}. A shared variable has one type; fix the schema keys files.`;
 
 /**
  * The input for `(scope, key)`, or a refusal when the apps disagree on its type.

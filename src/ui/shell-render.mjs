@@ -3,6 +3,7 @@
  * from state to lines of text.
  */
 import { MARKS, cellMarker, schemaMarker } from '../commands/list.mjs';
+import { describeConflict, describeInput } from '../model/input-kind.mjs';
 import {
   CELL_ACTIONS,
   CELL_STATUS,
@@ -538,15 +539,19 @@ export function renderShell(
   // this one is a sentence, and in value mode it is a long one. At 100 columns it
   // was the widest line on screen by five characters — and a line wider than the
   // terminal wraps, which puts the top of the block out of the rewind's reach.
-  lines.push(
-    prose(
-      `  secrets · ${state.environments.join(' ')}${mode}` +
-        `          ${counts.error} error(s) · ${counts.warn} warning(s)` +
-        `${state.filter === 'errors' ? '  · showing only flagged' : ''}`,
-      grid,
-    ),
-  );
-  lines.push('');
+  //
+  // The counts are what matters on this line, so when title and counts do not fit
+  // together the counts take the spacer line below instead of being elided.
+  const title = `  secrets · ${state.environments.join(' ')}${mode}`;
+  const status =
+    `${counts.error} error(s) · ${counts.warn} warning(s)` +
+    `${state.filter === 'errors' ? '  · showing only flagged' : ''}`;
+  const oneLine = `${title}          ${status}`;
+  if (Array.from(oneLine).length < grid) {
+    lines.push(oneLine, '');
+  } else {
+    lines.push(prose(title, grid), prose(`  ${status}`, grid));
+  }
   // The pane starts here, so its title bar and the column header are the same
   // row and the two blocks read as one table.
   const headAt = lines.length;
@@ -1090,6 +1095,16 @@ function findingsByCode(row) {
   return [...grouped.values()].map((group) => [group[0].code, group]);
 }
 
+/** The variable's type for the pane: what the prompt will take, or why it cannot say. */
+function typeFact(state, row) {
+  const resolved = state.inputs?.[`${row.scope}.${row.key}`];
+  if (!row.schema || !resolved) return 'not declared by any schema';
+  if (resolved.conflict) {
+    return `conflict — ${describeConflict(resolved.conflict)}`;
+  }
+  return describeInput(resolved.input);
+}
+
 function detailFacts(state, row) {
   return [
     ['scope', `${row.scope} → ${destinations(state, row.receivingApps)}`],
@@ -1099,6 +1114,7 @@ function detailFacts(state, row) {
         ? `${row.schema.presence}${row.schema.defaultLiteral ? ` (${row.schema.defaultLiteral})` : ''} — from the ${row.schema.app} schema`
         : 'not validated by any schema',
     ],
+    ['type', typeFact(state, row)],
     [
       'registry',
       row.declared
