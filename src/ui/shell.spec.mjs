@@ -2318,12 +2318,12 @@ describe('typed values in the cell menu', () => {
       });
     });
 
-    it('moves with the arrows, clamps at the top, and leaves the list past the bottom', () => {
+    it('moves with the arrows, and stops at both ends', () => {
       const down = press(prompt(BOOLEAN, 'true'), 'down').state;
       expect(down.menu).toMatchObject({ draft: 'false', pick: 1 });
       expect(press(down, 'down').state.menu).toMatchObject({
-        focus: 'actions',
-        selected: 0,
+        focus: 'editor',
+        pick: 1,
       });
       expect(press(press(down, 'up').state, 'up').state.menu).toMatchObject({
         draft: 'true',
@@ -2440,6 +2440,13 @@ describe('typed values in the cell menu', () => {
 
     // The pick is marked in text too: colour alone is invisible without it.
     expect(joined).toContain('❯ 1) true');
+    // The mark stays on the stored value while the highlight moves.
+    const moved = renderShell(press(prompt(BOOLEAN, 'true'), 'down').state, {
+      columns: 140,
+      colors: false,
+    }).join('\n');
+    expect(moved).toContain('❯ 1) true');
+    expect(moved).toContain('  2) false');
     expect(joined).toContain('  2) false');
     expect(joined).toContain('↑↓ pick');
   });
