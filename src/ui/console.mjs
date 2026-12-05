@@ -323,17 +323,21 @@ export async function run(
   };
 
   /**
-   * Report a write inside the modal. A write that landed reopens the editor on the
-   * value now in the store; one that did not keeps what was typed.
+   * Report a write inside the modal. A saved value closes it; a cleared one
+   * reopens the editor on what the store holds now; a failed one keeps what was
+   * typed, with the reason.
    */
-  const reportMenu = (result, { row, environment }) => {
+  const reportMenu = (result, { kind, row, environment }) => {
     if (result.changed) reload();
     if (state.menu) {
+      const saved = result.changed && kind === 'write';
       state = {
         ...state,
-        menu: result.changed
-          ? cellMenu(state, cellValue(environment, row), result.notice)
-          : { ...state.menu, notice: result.notice },
+        menu: saved
+          ? null
+          : result.changed
+            ? cellMenu(state, cellValue(environment, row), result.notice)
+            : { ...state.menu, notice: result.notice },
       };
     }
     paint();
