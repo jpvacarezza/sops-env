@@ -17,6 +17,12 @@
   changed, Esc closes without writing, and below the editor only **Clear value**
   and **Copy value** remain — `Set value` is gone. Tab (or the arrows past an
   end) moves between the editor and those two.
+- The grid can write again over its own earlier writes: it remembers the store's
+  git status after each write and only refuses when something else changed it.
+  A refusal is a red modal over the cell modal, naming the dirty files.
+- `pnpm try` works on a throwaway copy of the fixture project, so editing in the
+  grid no longer dirties the repository; the fixture's provider variables are
+  `EXAMPLE_*`, so a real platform token in the shell cannot reach one.
 - Quitting the grid clears the screen, as opening it already did, so the last
   frame no longer stays above the shell prompt.
 - A shared variable declared with different types by the apps that use it is a

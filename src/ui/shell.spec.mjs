@@ -2293,6 +2293,40 @@ describe('renderShell', () => {
   });
 });
 
+describe('the refusal alert over the modal', () => {
+  const ESC = '\u001B';
+  const ALERT = {
+    title: 'Nothing was written',
+    lines: ['secrets/ has uncommitted changes:', '  M secrets/local.enc.yaml'],
+  };
+  const alerted = () => ({
+    ...press(press(tall(), 'right').state, 'enter').state,
+    alert: ALERT,
+  });
+
+  it('closes on any key and leaves the modal as it was', () => {
+    for (const name of ['enter', 'escape', 'down']) {
+      const { state, effect } = press(alerted(), name);
+
+      expect(effect).toBeNull();
+      expect(state.alert).toBeNull();
+      expect(state.menu).toEqual(alerted().menu);
+    }
+    expect(press(alerted(), 'cancel').effect).toEqual({ kind: 'quit' });
+  });
+
+  it('is drawn in red over the modal, naming the files', () => {
+    const draw = (colors) =>
+      renderShell(alerted(), { columns: 140, colors }).join('\n');
+    const plain = draw(false);
+
+    expect(plain).toContain('Nothing was written');
+    expect(plain).toContain('M secrets/local.enc.yaml');
+    expect(plain).toContain('⏎ or esc to close');
+    expect(draw(true)).toMatch(new RegExp(`${ESC}\\[31m.*local\\.enc\\.yaml`));
+  });
+});
+
 describe('typed values in the cell menu', () => {
   const BOOLEAN = { kind: 'choice', options: ['true', 'false'] };
   const INTEGER = { kind: 'number', integer: true };

@@ -78,6 +78,43 @@ describe('assertCleanSecrets', () => {
     );
   });
 
+  it('hands the dirty lines to the caller on the error', () => {
+    const runGit = () => ({
+      status: 0,
+      stdout: ' M secrets/a.enc.yaml\n?? secrets/b.enc.yaml\n',
+    });
+
+    try {
+      assertCleanSecrets(CTX, { runGit });
+      expect.unreachable();
+    } catch (error) {
+      expect(error.dirty).toEqual([
+        ' M secrets/a.enc.yaml',
+        '?? secrets/b.enc.yaml',
+      ]);
+    }
+  });
+
+  // A grid session writes over its own earlier writes, and only those.
+  it('lets the status a session left behind through, and nothing else', () => {
+    const mine = ' M secrets/a.enc.yaml';
+    const same = () => ({ status: 0, stdout: `${mine}\n` });
+    const more = () => ({
+      status: 0,
+      stdout: `${mine}\n M secrets/b.enc.yaml\n`,
+    });
+
+    expect(() =>
+      assertCleanSecrets(CTX, { runGit: same, allow: mine }),
+    ).not.toThrow();
+    expect(() =>
+      assertCleanSecrets(CTX, { runGit: more, allow: mine }),
+    ).toThrow(/uncommitted/);
+    expect(() => assertCleanSecrets(CTX, { runGit: same })).toThrow(
+      /uncommitted/,
+    );
+  });
+
   // If git cannot answer, the undo cannot be relied on, so this fails rather
   // than assuming the directory is clean.
   it('fails when git cannot answer', () => {

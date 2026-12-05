@@ -718,11 +718,22 @@ export function renderShell(
         )
       : lines;
 
-    return overlayBlock(
+    const withMenu = overlayBlock(
       gray,
       renderCellMenu(state, row, { columns: total, colors }),
       { columns: total, colors },
     );
+
+    return state.alert
+      ? overlayBlock(
+          withMenu,
+          renderAlert(state.alert, { columns: total, colors }),
+          {
+            columns: total,
+            colors,
+          },
+        )
+      : withMenu;
   }
 
   return lines;
@@ -811,6 +822,19 @@ export function overlayBlock(
  * selected row is black on white — the same bar as the column header, a choice
  * rather than a verdict.
  */
+/** A refusal in red, boxed, drawn over everything else. */
+function renderAlert(alert, { columns, colors }) {
+  const body = [alert.title, '', ...alert.lines];
+  const widest = Math.max(...body.map((line) => Array.from(line).length));
+  const inner = Math.min(widest + 6, Math.max(8, columns - 2));
+  const rule = MARKS.rule.repeat(inner);
+  const row = (text) => `│${elide(`   ${text}`, inner).padEnd(inner)}│`;
+
+  return [`┌${rule}┐`, row(''), ...body.map(row), row(''), `└${rule}┘`].map(
+    (line) => paint(line, 'red', { colors }),
+  );
+}
+
 /** The options of a choice input for `row`, or none for text and numbers. */
 function optionsOf(state, row) {
   const input = state.inputs?.[`${row?.scope}.${row?.key}`]?.input;
@@ -903,6 +927,7 @@ function renderCellMenu(state, row, { columns, colors }) {
 function hints(state, pane, columns) {
   const showing = pane.side > 0;
 
+  if (state.alert) return '⏎ or esc to close';
   if (state.menu) {
     if (!hasEditor(state.menu))
       return '↑↓ choose · ⏎ confirm · esc back · q quit';

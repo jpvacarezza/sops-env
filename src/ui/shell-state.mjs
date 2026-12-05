@@ -216,6 +216,8 @@ export function initialState({
     pane: 'grid',
     cursor: 0,
     menu: null,
+    // A refusal drawn over the modal, `{ title, lines }`; any key closes it.
+    alert: null,
     revealed: null,
     message: null,
   };
@@ -286,6 +288,11 @@ export function reduce(
   key,
   { columns = Infinity, read = () => undefined } = {},
 ) {
+  if (state.alert) {
+    return key.name === 'cancel'
+      ? { state, effect: { kind: 'quit' } }
+      : { state: { ...state, alert: null }, effect: null };
+  }
   if (state.menu) return reduceMenu(state, key);
 
   const cleared = { ...state, message: null };
