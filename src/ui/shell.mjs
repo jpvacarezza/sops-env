@@ -7,7 +7,7 @@
  * sops.
  *
  * That is what makes the navigation testable, and the reason it is worth doing:
- * `readHidden` shipped putting escape-sequence bytes into secrets precisely
+ * `readValue` shipped putting escape-sequence bytes into secrets precisely
  * because the terminal-facing code had no tests to put a hostile keystroke
  * through.
  *
