@@ -14,6 +14,8 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+import { inputKind } from './input-kind.mjs';
+
 /** Absolute path of the app's schema keys file, or null when it declares none. */
 export function schemaKeysFile(ctx, app) {
   const keys = ctx.app[app]?.schema?.keys;
@@ -123,6 +125,7 @@ export function readSchemaDeclarations(source) {
             presence: 'default',
             defaultLiteral:
               typeof value === 'string' ? value : JSON.stringify(value),
+            input: inputKind(property),
           },
         ];
       }
@@ -131,6 +134,7 @@ export function readSchemaDeclarations(source) {
         {
           presence: required.has(key) ? 'required' : 'optional',
           defaultLiteral: null,
+          input: inputKind(property),
         },
       ];
     }),
