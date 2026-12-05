@@ -2,6 +2,7 @@
  * The navigation state machine: rows, selection, and `reduce`. Pure; effects
  * are data. See `shell.mjs` for the contract.
  */
+import { numberAccepts, numberComplete } from '../model/input-kind.mjs';
 import { columnWidths, split } from './shell-layout.mjs';
 
 export const SEVERITY_RANK = { error: 2, warn: 1 };
@@ -13,6 +14,8 @@ export const CELL_ACTIONS = [
   { id: 'copy', label: 'Copy value' },
 ];
 
+const TEXT = { kind: 'text' };
+
 /** How the focused cell is described inside the menu. */
 export const CELL_STATUS = {
   set: 'Set in the environment',
@@ -22,6 +25,10 @@ export const CELL_STATUS = {
 /** What Set / Clear / Copy report inside the menu, never under the grid. */
 export const CELL_NOTICE = {
   typeValue: 'Type the value, then Enter. Esc to cancel.',
+  typeNumber: 'Type a number, then Enter. Esc to cancel.',
+  pickValue: 'Pick with ↑↓ or its number, then Enter. Esc to cancel.',
+  badNumber: 'Not a complete number yet; nothing written.',
+  typeConflict: 'Its apps declare different types; see audit. Nothing written.',
   empty: 'Empty value; nothing written.',
   set: 'Set.',
   cleared: 'Cleared.',
@@ -149,6 +156,7 @@ export function initialState({
   environments,
   values = 'none',
   destinations = {},
+  inputs = {},
 }) {
   const rows = buildRows(matrix);
   const firstError = rows.find((row) => row.severity === 'error');
@@ -157,6 +165,8 @@ export function initialState({
     rows,
     environments,
     destinations,
+    // `scope.key` -> `{ input }` or `{ conflict }`: how the value prompt takes it.
+    inputs,
     selected: rowId(firstError ?? rows[0] ?? { scope: '', key: '' }),
     filter: 'all',
     values,
@@ -362,15 +372,33 @@ function reduceMenu(state, key) {
       const environment = state.environments[state.cursor];
 
       if (action.id === 'set') {
-        return {
-          state: {
-            ...state,
-            menu: {
-              ...state.menu,
-              draft: '',
-              notice: CELL_NOTICE.typeValue,
+        const resolved = inputOf(state);
+        if (resolved.conflict) {
+          return {
+            state: {
+              ...state,
+              menu: { ...state.menu, notice: CELL_NOTICE.typeConflict },
             },
-          },
+            effect: null,
+          };
+        }
+        const { input } = resolved;
+        const opened =
+          input.kind === 'choice'
+            ? {
+                draft: input.options[0],
+                pick: 0,
+                notice: CELL_NOTICE.pickValue,
+              }
+            : {
+                draft: '',
+                notice:
+                  input.kind === 'number'
+                    ? CELL_NOTICE.typeNumber
+                    : CELL_NOTICE.typeValue,
+              };
+        return {
+          state: { ...state, menu: { ...state.menu, ...opened } },
           effect: null,
         };
       }
@@ -412,56 +440,92 @@ function reduceMenu(state, key) {
   }
 }
 
+/** How the value prompt takes the selected row: `{ input }`, or `{ conflict }`. */
+function inputOf(state) {
+  const row = selectedRow(state);
+  return state.inputs?.[`${row?.scope}.${row?.key}`] ?? { input: TEXT };
+}
+
+/** The menu with the prompt closed: no draft, no pick, no notice. */
+function closeDraft(menu) {
+  const { pick: _pick, ...rest } = menu;
+  return { ...rest, draft: null, notice: null };
+}
+
 /**
- * Set value, typed in the dialog. The characters never echo; the footer keeps
- * the key hints. Escape returns to the menu without writing.
+ * Set value, typed in the dialog and echoed as it is typed. What can be typed
+ * follows the variable's input kind: any text, digits only for a number, or a
+ * pick from a list. Escape returns to the menu without writing.
  */
 function reduceDraft(state, key) {
-  const draft = state.menu.draft;
-  const setDraft = (next, notice = CELL_NOTICE.typeValue) => ({
+  const { draft } = state.menu;
+  const { input } = inputOf(state);
+  const setDraft = (next, notice) => ({
     ...state,
-    menu: { ...state.menu, draft: next, notice },
+    menu: { ...state.menu, draft: next, notice: notice ?? state.menu.notice },
+  });
+  const write = (value) => ({
+    state: { ...state, menu: closeDraft(state.menu) },
+    effect: {
+      kind: 'write',
+      row: selectedRow(state),
+      environment: state.environments[state.cursor],
+      value,
+    },
   });
 
+  if (key.name === 'escape') {
+    return { state: { ...state, menu: closeDraft(state.menu) }, effect: null };
+  }
+  if (key.name === 'cancel') return { state, effect: { kind: 'quit' } };
+
+  if (input.kind === 'choice') {
+    const { options } = input;
+    const pick = state.menu.pick ?? 0;
+    const moved = (to) => ({
+      state: {
+        ...state,
+        menu: { ...state.menu, pick: to, draft: options[to] },
+      },
+      effect: null,
+    });
+    const digit = key.name === 'char' ? Number(key.char) : 0;
+
+    if (key.name === 'enter') return write(options[pick]);
+    if (key.name === 'down')
+      return moved(Math.min(options.length - 1, pick + 1));
+    if (key.name === 'up') return moved(Math.max(0, pick - 1));
+    if (Number.isInteger(digit) && digit >= 1 && digit <= options.length) {
+      return write(options[digit - 1]);
+    }
+    return { state, effect: null };
+  }
+
   switch (key.name) {
-    case 'escape':
-      return {
-        state: {
-          ...state,
-          menu: { ...state.menu, draft: null, notice: null },
-        },
-        effect: null,
-      };
     case 'enter':
       if (draft === '') {
         return { state: setDraft(draft, CELL_NOTICE.empty), effect: null };
       }
-      return {
-        state: {
-          ...state,
-          menu: { ...state.menu, draft: null, notice: null },
-        },
-        effect: {
-          kind: 'write',
-          row: selectedRow(state),
-          environment: state.environments[state.cursor],
-          value: draft,
-        },
-      };
+      if (input.kind === 'number' && !numberComplete(draft, input.integer)) {
+        return { state: setDraft(draft, CELL_NOTICE.badNumber), effect: null };
+      }
+      return write(draft);
     case 'backspace': {
       const points = Array.from(draft);
       if (points.length === 0) return { state, effect: null };
-      return {
-        state: setDraft(points.slice(0, -1).join('')),
-        effect: null,
-      };
+      return { state: setDraft(points.slice(0, -1).join('')), effect: null };
     }
     case 'space':
+      if (input.kind === 'number') return { state, effect: null };
       return { state: setDraft(`${draft} `), effect: null };
     case 'char':
+      if (
+        input.kind === 'number' &&
+        !numberAccepts(draft, key.char, input.integer)
+      ) {
+        return { state, effect: null };
+      }
       return { state: setDraft(`${draft}${key.char}`), effect: null };
-    case 'cancel':
-      return { state, effect: { kind: 'quit' } };
     default:
       return { state, effect: null };
   }

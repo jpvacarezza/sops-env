@@ -20,7 +20,7 @@ import {
   placeholderFindings,
 } from '../model/invariants.mjs';
 import { buildMatrix, countBySeverity } from '../model/matrix.mjs';
-import { assertTypeConsistent } from '../model/input-kind.mjs';
+import { assertTypeConsistent, resolveInputs } from '../model/input-kind.mjs';
 import { destinationFor } from '../model/sync-plan.mjs';
 import { secretsFilePath } from '../store/paths.mjs';
 import { ask, parseConfirm, parseMultiChoice, readValue } from './prompt.mjs';
@@ -175,6 +175,10 @@ async function editRow(ctx, row, environments, { screen, environment }) {
 /** The one place this file writes, so the reporting is in one place too. */
 function applyWrite(ctx, target, { screen, quiet = false } = {}) {
   assertWritable(ctx, target);
+  // A cell write has no prompt to refuse it first, so the conflict stops it here.
+  if (target.mode !== 'unset') {
+    assertTypeConsistent(ctx, readDeclarations(ctx), target);
+  }
   assertCleanSecrets(ctx);
 
   const { applied, failed } = writeAcrossEnvironments(ctx, target);
@@ -263,7 +267,16 @@ export async function run(
     environments,
     withFingerprints: false,
   });
-  let state = initialState({ matrix, environments, values, destinations });
+  // How each variable's value is typed, resolved once: the schemas do not change
+  // while the grid is open.
+  const inputs = resolveInputs(ctx, readDeclarations(ctx));
+  let state = initialState({
+    matrix,
+    environments,
+    values,
+    destinations,
+    inputs,
+  });
   let keys = screen.keys();
 
   /** Hand raw mode back, do something that reads input its own way, take it again. */
@@ -285,7 +298,7 @@ export async function run(
       withFingerprints: values === 'fingerprint',
     }));
     state = {
-      ...initialState({ matrix, environments, values, destinations }),
+      ...initialState({ matrix, environments, values, destinations, inputs }),
       // Keep the reader where they were. A fresh load would move the cursor to
       // the first error, which after a successful write is a different row.
       selected: state.selected,

@@ -118,3 +118,31 @@ export function typeConflictFindings(ctx, declarations) {
     }),
   );
 }
+
+/** Every registry key's resolution, keyed `scope.key`, for the grid to look up. */
+export function resolveInputs(ctx, declarations) {
+  return Object.fromEntries(
+    Object.entries(ctx.registry).flatMap(([scope, keys]) =>
+      keys.map((key) => [
+        `${scope}.${key}`,
+        resolveInput(ctx, declarations, { scope, key }),
+      ]),
+    ),
+  );
+}
+
+/** Whether `value` may be submitted for a numeric input. Empty goes to the caller. */
+export function numberComplete(value, integer) {
+  if (value === '') return true;
+  return (integer ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(value);
+}
+
+/** Whether `char` may be appended to a partly typed number. */
+export function numberAccepts(value, char, integer) {
+  if (/^\d$/.test(char)) return true;
+  if (char === '-') return value === '';
+  if (char === '.') {
+    return !integer && /\d$/.test(value) && !value.includes('.');
+  }
+  return false;
+}

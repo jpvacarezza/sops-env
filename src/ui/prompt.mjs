@@ -10,6 +10,7 @@
  * move bytes.
  */
 import { createInterface } from 'node:readline';
+import { numberAccepts, numberComplete } from '../model/input-kind.mjs';
 import { decodeKeys } from './screen.mjs';
 /** A numbered list. One-based, because the reader types what they see. */
 export function renderMenu(items) {
@@ -96,21 +97,6 @@ export function ask(
 
 const REVERSE = '\u001B[7m';
 const RESET = '\u001B[0m';
-
-/** Whether `value` may be submitted for a numeric input. Empty goes to the caller. */
-function numberComplete(value, integer) {
-  if (value === '') return true;
-  return (integer ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(value);
-}
-
-/** Whether `char` may be appended to a partly typed number. */
-function numberAccepts(value, char, integer) {
-  if (/^\d$/.test(char)) return true;
-  if (char === '-') return value === '';
-  if (char === '.')
-    return !integer && /\d$/.test(value) && !value.includes('.');
-  return false;
-}
 
 /**
  * A value, shaped by the variable's input kind and echoed as it is typed.

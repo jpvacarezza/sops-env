@@ -11,6 +11,7 @@ import {
   isComplete,
   isPrompting,
   selectedIndex,
+  selectedRow,
   visibleRows,
 } from './shell-state.mjs';
 import {
@@ -805,6 +806,12 @@ export function overlayBlock(
  * selected row is black on white — the same bar as the column header, a choice
  * rather than a verdict.
  */
+/** The options of a choice input for `row`, or none for text and numbers. */
+function optionsOf(state, row) {
+  const input = state.inputs?.[`${row?.scope}.${row?.key}`]?.input;
+  return input?.kind === 'choice' ? input.options : [];
+}
+
 function renderCellMenu(state, row, { columns, colors }) {
   const environment = state.environments[state.cursor];
   const title = `${row.scope}.${row.key}`;
@@ -814,12 +821,17 @@ function renderCellMenu(state, row, { columns, colors }) {
     : CELL_STATUS.unset;
   const notice = state.menu.notice;
   const prompting = isPrompting(state.menu);
-  const hidden = prompting
-    ? '*'.repeat(Array.from(state.menu.draft).length)
-    : '';
+  // What is typed is shown as typed. A choice shows its options instead.
+  const options = optionsOf(state, row);
+  const labels = options.map((value, index) => `${index + 1}) ${value}`);
+  const shown = prompting && options.length === 0 ? state.menu.draft : '';
   let longest = Math.max(title.length, status.length);
   if (notice) longest = Math.max(longest, notice.length);
-  if (hidden.length > longest) longest = hidden.length;
+  longest = Math.max(
+    longest,
+    Array.from(shown).length,
+    ...labels.map((l) => l.length),
+  );
 
   for (const entry of state.rows ?? []) {
     const id = `${entry.scope}.${entry.key}`;
@@ -855,7 +867,10 @@ function renderCellMenu(state, row, { columns, colors }) {
     `│${inset(status)}│`,
     empty,
     ...(notice ? [`│${inset(notice)}│`] : []),
-    ...(prompting ? [`│${inset(hidden || ' ')}│`] : []),
+    ...(prompting && options.length > 0
+      ? labels.map((label, index) => option(label, index === state.menu.pick))
+      : []),
+    ...(prompting && options.length === 0 ? [`│${inset(shown || ' ')}│`] : []),
     ...(notice || prompting ? [empty] : []),
     ...CELL_ACTIONS.map((action, index) =>
       option(action.label, index === state.menu.selected),
@@ -881,7 +896,9 @@ function hints(state, pane, columns) {
 
   if (state.menu) {
     if (isPrompting(state.menu)) {
-      return 'type the value · ⏎ save · esc cancel';
+      return optionsOf(state, selectedRow(state)).length > 0
+        ? '↑↓ pick · its number · ⏎ save · esc cancel'
+        : 'type the value · ⏎ save · esc cancel';
     }
     return '↑↓ choose · ⏎ confirm · esc back · q quit';
   }
