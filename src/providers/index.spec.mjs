@@ -50,9 +50,9 @@ describe('providerFor / destinationFor', () => {
 describe('vercel.resolve', () => {
   const ctx = fixtureCtx();
   const base = {
-    VERCEL_TOKEN: 'tok',
-    VERCEL_ORG_ID: 'team',
-    VERCEL_PROJECT_ID_WEB: 'prj_web',
+    EXAMPLE_HOST_A_TOKEN: 'tok',
+    EXAMPLE_HOST_A_TEAM: 'team',
+    EXAMPLE_HOST_A_PROJECT_WEB: 'prj_web',
   };
 
   it('reads the names from config and the values from env; staging goes to preview', () => {
@@ -67,7 +67,7 @@ describe('vercel.resolve', () => {
   });
 
   it('defaults production to the production target and team to undefined', () => {
-    const { VERCEL_ORG_ID, ...noTeam } = base;
+    const { EXAMPLE_HOST_A_TEAM, ...noTeam } = base;
     expect(
       vercel.resolve(ctx, {
         app: 'web',
@@ -80,14 +80,14 @@ describe('vercel.resolve', () => {
   it('names the missing variable', () => {
     expect(() =>
       vercel.resolve(ctx, { app: 'web', environment: 'staging', env: {} }),
-    ).toThrow(/Missing VERCEL_TOKEN\. Set it in the environment/);
+    ).toThrow(/Missing EXAMPLE_HOST_A_TOKEN\. Set it in the environment/);
     expect(() =>
       vercel.resolve(ctx, {
         app: 'web',
         environment: 'staging',
-        env: { VERCEL_TOKEN: 't' },
+        env: { EXAMPLE_HOST_A_TOKEN: 't' },
       }),
-    ).toThrow(/Missing VERCEL_PROJECT_ID_WEB/);
+    ).toThrow(/Missing EXAMPLE_HOST_A_PROJECT_WEB/);
   });
 
   it('takes renamed variables from providerConfig', () => {
@@ -107,7 +107,7 @@ describe('vercel.resolve', () => {
       vercel.resolve(renamed, {
         app: 'web',
         environment: 'staging',
-        env: { VC_TOKEN: 't', VERCEL_PROJECT_ID_WEB: 'p' },
+        env: { VC_TOKEN: 't', EXAMPLE_HOST_A_PROJECT_WEB: 'p' },
       }),
     ).toEqual({
       token: 't',
@@ -121,12 +121,12 @@ describe('vercel.resolve', () => {
 describe('railway.resolve', () => {
   const ctx = fixtureCtx();
   const base = {
-    RAILWAY_TOKEN: 'tok',
-    RAILWAY_PROJECT_ID: 'proj',
-    RAILWAY_SERVICE_ID_API_STAGING: 'svc_s',
-    RAILWAY_SERVICE_ID_API_PRODUCTION: 'svc_p',
-    RAILWAY_ENVIRONMENT_ID_STAGING: 'env_s',
-    RAILWAY_ENVIRONMENT_ID_PRODUCTION: 'env_p',
+    EXAMPLE_HOST_B_TOKEN: 'tok',
+    EXAMPLE_HOST_B_PROJECT: 'proj',
+    EXAMPLE_HOST_B_SERVICE_API_STAGING: 'svc_s',
+    EXAMPLE_HOST_B_SERVICE_API_PRODUCTION: 'svc_p',
+    EXAMPLE_HOST_B_ENVIRONMENT_STAGING: 'env_s',
+    EXAMPLE_HOST_B_ENVIRONMENT_PRODUCTION: 'env_p',
   };
 
   it('selects the per-environment service and environment ids', () => {
@@ -148,14 +148,14 @@ describe('railway.resolve', () => {
   });
 
   it('refuses a production sync when only the staging service id is set', () => {
-    const { RAILWAY_SERVICE_ID_API_PRODUCTION, ...onlyStaging } = base;
+    const { EXAMPLE_HOST_B_SERVICE_API_PRODUCTION, ...onlyStaging } = base;
     expect(() =>
       railway.resolve(ctx, {
         app: 'api',
         environment: 'production',
         env: onlyStaging,
       }),
-    ).toThrow(/RAILWAY_SERVICE_ID_API_PRODUCTION/);
+    ).toThrow(/EXAMPLE_HOST_B_SERVICE_API_PRODUCTION/);
   });
 
   it('refuses an environment the destination has no service for', () => {
