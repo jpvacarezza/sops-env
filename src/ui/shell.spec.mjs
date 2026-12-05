@@ -2271,20 +2271,156 @@ describe('renderShell', () => {
     expect(joined).not.toContain('Copied api.');
   });
 
-  it('asks for the value inside the menu, masked', () => {
+  it('asks for the value inside the menu', () => {
     const prompting = press(
       press(press(tall(), 'right').state, 'enter').state,
       'enter',
     ).state;
-    const typed = chars(chars(prompting, 'a').state, 'b').state;
-    const joined = renderShell(typed, { columns: 140, colors: false }).join(
+    const joined = renderShell(prompting, { columns: 140, colors: false }).join(
       '\n',
     );
 
     expect(joined).toContain(CELL_NOTICE.typeValue);
-    expect(joined).toContain('**');
-    expect(joined).not.toMatch(/│\s+ab\s+│/);
     expect(joined).toContain('type the value');
+  });
+});
+
+describe('typed values in the cell menu', () => {
+  const BOOLEAN = { kind: 'choice', options: ['true', 'false'] };
+  const INTEGER = { kind: 'number', integer: true };
+  const NUMBER = { kind: 'number', integer: false };
+  const typedStart = (input) => ({
+    ...start(),
+    inputs: { 'api.A_REQ': { input } },
+  });
+  const prompt = (input) =>
+    press(
+      press(press(typedStart(input), 'right').state, 'enter').state,
+      'enter',
+    ).state;
+  const type = (state, text) =>
+    [...text].reduce((current, char) => chars(current, char).state, state);
+
+  describe('a choice', () => {
+    it('opens on the first option, with a hint that says how to pick', () => {
+      expect(prompt(BOOLEAN).menu).toEqual({
+        selected: 0,
+        notice: CELL_NOTICE.pickValue,
+        draft: 'true',
+        pick: 0,
+      });
+    });
+
+    it('moves with the arrows and clamps at both ends', () => {
+      const down = press(prompt(BOOLEAN), 'down').state;
+      expect(down.menu).toMatchObject({ draft: 'false', pick: 1 });
+      expect(press(down, 'down').state.menu).toMatchObject({ pick: 1 });
+      expect(press(press(down, 'up').state, 'up').state.menu).toMatchObject({
+        draft: 'true',
+        pick: 0,
+      });
+    });
+
+    it('writes the highlighted option on Enter', () => {
+      const down = press(prompt(BOOLEAN), 'down').state;
+      const { effect, state } = press(down, 'enter');
+
+      expect(effect).toMatchObject({
+        kind: 'write',
+        row: { key: 'A_REQ' },
+        environment: 'local',
+        value: 'false',
+      });
+      expect(state.menu).toMatchObject({ draft: null });
+    });
+
+    it('writes an option at once when its number is typed', () => {
+      expect(chars(prompt(BOOLEAN), '2').effect).toMatchObject({
+        kind: 'write',
+        value: 'false',
+      });
+    });
+
+    it('ignores letters and out-of-range digits', () => {
+      for (const char of ['x', '0', '3']) {
+        const { effect, state } = chars(prompt(BOOLEAN), char);
+        expect(effect).toBeNull();
+        expect(state.menu).toMatchObject({ draft: 'true', pick: 0 });
+      }
+    });
+
+    it('goes back to the menu on Escape without writing', () => {
+      const { effect, state } = press(prompt(BOOLEAN), 'escape');
+
+      expect(effect).toBeNull();
+      expect(state.menu.draft).toBeNull();
+    });
+  });
+
+  describe('a number', () => {
+    it('keeps only digits', () => {
+      expect(type(prompt(INTEGER), '1a2').menu.draft).toBe('12');
+    });
+
+    it('takes a minus only first, and a decimal point only for a number', () => {
+      expect(type(prompt(INTEGER), '-5-').menu.draft).toBe('-5');
+      expect(type(prompt(INTEGER), '1.5').menu.draft).toBe('15');
+      expect(type(prompt(NUMBER), '1.5.2').menu.draft).toBe('1.52');
+    });
+
+    it('does not write a partial number, and says so', () => {
+      const { effect, state } = press(type(prompt(INTEGER), '-'), 'enter');
+
+      expect(effect).toBeNull();
+      expect(state.menu).toMatchObject({
+        draft: '-',
+        notice: CELL_NOTICE.badNumber,
+      });
+    });
+
+    it('writes a whole number on Enter', () => {
+      expect(press(type(prompt(INTEGER), '42'), 'enter').effect).toMatchObject({
+        kind: 'write',
+        value: '42',
+      });
+    });
+  });
+
+  it('refuses to start when the apps disagree on the type', () => {
+    const conflicted = {
+      ...start(),
+      inputs: { 'api.A_REQ': { conflict: [] } },
+    };
+    const opened = press(press(conflicted, 'right').state, 'enter').state;
+    const { effect, state } = press(opened, 'enter');
+
+    expect(effect).toBeNull();
+    expect(state.menu).toMatchObject({
+      draft: null,
+      notice: CELL_NOTICE.typeConflict,
+    });
+  });
+
+  it('shows what is typed, not asterisks', () => {
+    const joined = renderShell(type(prompt({ kind: 'text' }), 'ab'), {
+      columns: 140,
+      colors: false,
+    }).join('\n');
+
+    expect(joined).toMatch(/│\s+ab\s+│/);
+    expect(joined).not.toContain('**');
+  });
+
+  it('lists the options of a choice, numbered, with the pick hint', () => {
+    const joined = renderShell(prompt(BOOLEAN), {
+      columns: 140,
+      colors: false,
+    }).join('\n');
+
+    expect(joined).toContain('1) true');
+    expect(joined).toContain('2) false');
+    expect(joined).toContain(CELL_NOTICE.pickValue);
+    expect(joined).toContain('↑↓ pick');
   });
 });
 

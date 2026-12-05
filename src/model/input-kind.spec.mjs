@@ -5,7 +5,10 @@ import { readDeclarations } from '../commands/list.mjs';
 import {
   assertTypeConsistent,
   inputKind,
+  numberAccepts,
+  numberComplete,
   resolveInput,
+  resolveInputs,
   typeConflictFindings,
 } from './input-kind.mjs';
 
@@ -231,5 +234,36 @@ describe('the fixture project', () => {
 
   it('has no type conflict', () => {
     expect(typeConflictFindings(fixture, declarations)).toEqual([]);
+  });
+});
+
+describe('resolveInputs', () => {
+  it('maps every registry key to its resolution', () => {
+    const resolved = resolveInputs(conflictCtx, conflicting);
+
+    expect(resolved['shared.FLAG']).toEqual({ input: BOOLEAN });
+    expect(resolved['shared.LOG_LEVEL']).toHaveProperty('conflict');
+  });
+});
+
+describe('numberAccepts and numberComplete', () => {
+  it('accepts digits, a leading minus and one decimal point after a digit', () => {
+    expect(numberAccepts('', '5', true)).toBe(true);
+    expect(numberAccepts('', '-', true)).toBe(true);
+    expect(numberAccepts('5', '-', true)).toBe(false);
+    expect(numberAccepts('', '.', false)).toBe(false);
+    expect(numberAccepts('1', '.', false)).toBe(true);
+    expect(numberAccepts('1.5', '.', false)).toBe(false);
+    expect(numberAccepts('1', '.', true)).toBe(false);
+    expect(numberAccepts('1', 'a', true)).toBe(false);
+  });
+
+  it('completes on empty, whole numbers and decimals only', () => {
+    expect(numberComplete('', true)).toBe(true);
+    expect(numberComplete('-', true)).toBe(false);
+    expect(numberComplete('-7', true)).toBe(true);
+    expect(numberComplete('1.', false)).toBe(false);
+    expect(numberComplete('1.5', false)).toBe(true);
+    expect(numberComplete('1.5', true)).toBe(false);
   });
 });
