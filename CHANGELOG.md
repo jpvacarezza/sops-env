@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The grid redraws from the top after a sync.** Once `s` finishes and the
+  reader presses ⏎, the sync's output is wiped and the grid is drawn again from
+  the first line, instead of painting over the sync's output.
 - **The value prompt follows the schema.** A variable declared `"type": "boolean"`
   or with an `enum` in an app's `keys` file is picked from a list (arrows and
   Enter, or the option's number); `integer` and `number` accept digits only.

@@ -500,6 +500,9 @@ export async function run(
           scope: ctx.scopes.find((name) => !ctx.apps.includes(name)) ?? 'all',
         }),
       );
+      // The sync printed below the grid, so the grid's rewind would land in the
+      // wrong place: wipe the screen and draw the grid again from the top.
+      screen.clear();
       paint();
       continue;
     }

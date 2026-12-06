@@ -4,11 +4,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FIXTURE_AGE_KEY_FILE, fixtureCtx } from '../../test/helpers/ctx.mjs';
 import { run } from './console.mjs';
+import { ask } from './prompt.mjs';
+
+vi.mock('./prompt.mjs', async (importOriginal) => ({
+  ...(await importOriginal()),
+  ask: vi.fn(async () => ''),
+}));
 
 const CLEAR = '\u001B[2J';
 
-/** A terminal that types `keys` once the grid is listening, and records its output. */
+/**
+ * A terminal that types what is in `pending` each time the grid listens, and records
+ * its output. Keys typed while nobody listens wait for the next listener.
+ */
 function fakeTerminal(keys) {
+  const pending = [...keys];
   const input = new EventEmitter();
   Object.assign(input, {
     isTTY: true,
@@ -17,7 +27,7 @@ function fakeTerminal(keys) {
     setRawMode: () => input,
     resume: () => {
       queueMicrotask(() => {
-        for (const chunk of keys) input.emit('data', chunk);
+        for (const chunk of pending.splice(0)) input.emit('data', chunk);
       });
       return input;
     },
@@ -36,6 +46,7 @@ function fakeTerminal(keys) {
         return true;
       },
     },
+    pending,
     get written() {
       return written;
     },
@@ -63,5 +74,32 @@ describe('run', () => {
     expect(clears).toBe(2);
     // The second one is the last thing drawn, so nothing of the grid survives it.
     expect(terminal.written.endsWith(`${CLEAR}\u001B[1;1H`)).toBe(true);
+  });
+
+  // A sync prints below the grid, so the grid must come back from the top of the
+  // screen: a clear after the sync, before the grid is drawn again.
+  it('wipes the screen and draws the grid again from the top after a sync', async () => {
+    vi.stubEnv('SOPS_AGE_KEY_FILE', FIXTURE_AGE_KEY_FILE);
+    const terminal = fakeTerminal(['s']);
+    // The sync's `⏎ to go back` prompt is where the reader types the next key.
+    vi.mocked(ask).mockImplementationOnce(async () => {
+      terminal.pending.push('q');
+      return '';
+    });
+
+    const code = await run(fixtureCtx(), {
+      environments: ['local'],
+      input: terminal.input,
+      output: terminal.output,
+    });
+
+    expect(code).toBe(0);
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining('to go back'));
+    const clears = terminal.written.split(CLEAR).length - 1;
+    // Opening, after the sync, and leaving.
+    expect(clears).toBe(3);
+    const afterSync = terminal.written.split(CLEAR)[2];
+    expect(afterSync.startsWith('[1;1H')).toBe(true);
+    expect(afterSync).toContain('local');
   });
 });
