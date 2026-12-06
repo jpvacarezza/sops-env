@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Clear value and Copy value close the cell modal without a message.** Clear
+  empties the value and Copy puts it on the clipboard; neither prints "Cleared."
+  or "Copied." any more. Copy still says so when there is no readable value.
 - **The grid redraws from the top after a sync.** Once `s` finishes and the
   reader presses ⏎, the sync's output is wiped and the grid is drawn again from
   the first line, instead of painting over the sync's output.

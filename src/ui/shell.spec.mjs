@@ -2261,13 +2261,13 @@ describe('renderShell', () => {
     expect(joined).not.toContain('…');
   });
 
-  it('prints set/clear/copy results inside the menu, and keeps the key hints', () => {
+  it('prints a notice inside the menu, and keeps the key hints', () => {
     const opened = {
       ...press(press(tall(), 'right').state, 'enter').state,
       menu: {
         focus: 'actions',
         selected: 1,
-        notice: CELL_NOTICE.copied,
+        notice: CELL_NOTICE.noCopy,
         draft: 'old',
         original: 'old',
       },
@@ -2276,9 +2276,8 @@ describe('renderShell', () => {
       '\n',
     );
 
-    expect(joined).toContain(CELL_NOTICE.copied);
+    expect(joined).toContain(CELL_NOTICE.noCopy);
     expect(joined).toContain('↑↓ choose');
-    expect(joined).not.toContain('Copied api.');
   });
 
   it('draws the editor under the status, and its hint', () => {
