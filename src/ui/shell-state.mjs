@@ -29,7 +29,6 @@ export const CELL_NOTICE = {
   notAnOption: 'The current value is not one of the options.',
   empty: 'Empty value; nothing written.',
   unchanged: 'Nothing changed.',
-  noCopy: 'No readable value to copy.',
 };
 
 /** Whether the modal has a value editor: not when the type conflicts or no key reads it. */

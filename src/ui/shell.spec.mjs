@@ -2267,7 +2267,7 @@ describe('renderShell', () => {
       menu: {
         focus: 'actions',
         selected: 1,
-        notice: CELL_NOTICE.noCopy,
+        notice: CELL_NOTICE.unchanged,
         draft: 'old',
         original: 'old',
       },
@@ -2276,7 +2276,7 @@ describe('renderShell', () => {
       '\n',
     );
 
-    expect(joined).toContain(CELL_NOTICE.noCopy);
+    expect(joined).toContain(CELL_NOTICE.unchanged);
     expect(joined).toContain('↑↓ choose');
   });
 

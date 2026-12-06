@@ -500,13 +500,7 @@ export async function run(
       const lookup = lookups[effect.environment];
       const value = lookup?.(effect.row.scope, effect.row.key);
       if (value !== undefined) copyToClipboard(value, { output });
-      state = {
-        ...state,
-        menu:
-          value === undefined && state.menu
-            ? { ...state.menu, notice: CELL_NOTICE.noCopy }
-            : null,
-      };
+      state = { ...state, menu: null };
       paint();
       continue;
     }
