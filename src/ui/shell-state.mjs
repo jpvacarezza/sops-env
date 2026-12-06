@@ -28,7 +28,6 @@ export const CELL_NOTICE = {
   unreadable: 'No key for this environment, so the value cannot be read.',
   notAnOption: 'The current value is not one of the options.',
   empty: 'Empty value; nothing written.',
-  unchanged: 'Nothing changed.',
 };
 
 /** Whether the modal has a value editor: not when the type conflicts or no key reads it. */

@@ -41,7 +41,6 @@ import {
   renderShell,
   selectedIndex,
   visibleRows,
-  CELL_NOTICE,
 } from './shell.mjs';
 
 export const usage = (ctx) => `Usage: sops-env [environment...]
@@ -239,11 +238,7 @@ function applyWrite(ctx, target, { screen, session, quiet = false } = {}) {
     }
   }
 
-  const changed = applied.length > 0;
-  const wrote = applied.some((entry) => entry.changed);
-  const notice = wrote ? null : CELL_NOTICE.unchanged;
-
-  return { changed, notice };
+  return { changed: applied.length > 0, notice: null };
 }
 
 export async function run(
@@ -354,8 +349,9 @@ export async function run(
   };
 
   /**
-   * Report a write inside the modal. A saved or cleared value closes it, with
-   * nothing said; a failed one keeps what was typed, with the reason.
+   * Report a write inside the modal. A write that went through closes it, with
+   * nothing said, even when the store already held that value; a failed one
+   * keeps what was typed, with the reason.
    */
   const reportMenu = (result) => {
     if (result.changed) reload();
@@ -367,7 +363,7 @@ export async function run(
     if (state.menu) {
       state = {
         ...state,
-        menu: result.changed ? null : { ...state.menu, notice: result.notice },
+        menu: result.notice ? { ...state.menu, notice: result.notice } : null,
       };
     }
     paint();
