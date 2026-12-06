@@ -26,6 +26,9 @@
 - `pnpm try` works on a throwaway copy of the fixture project, so editing in the
   grid no longer dirties the repository; the fixture's provider variables are
   `EXAMPLE_*`, so a real platform token in the shell cannot reach one.
+- `pnpm try` never reaches Vercel or Railway: its throwaway copy points every
+  destination at a fake provider (`scripts/try/provider.mjs`), so `sync` runs
+  end to end and prints `fake/<app>` labels, with no token needed.
 - Quitting the grid clears the screen, as opening it already did, so the last
   frame no longer stays above the shell prompt.
 - A shared variable declared with different types by the apps that use it is a
