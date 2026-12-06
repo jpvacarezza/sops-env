@@ -5,6 +5,10 @@
 - **Clear value and Copy value close the cell modal without a message.** Clear
   empties the value and Copy puts it on the clipboard; neither prints "Cleared."
   or "Copied." any more. Both close even when there was nothing to clear or copy.
+- **A choice cannot be copied, and numbers are whole.** The cell modal of an
+  `enum` or boolean variable offers only **Clear value**. An `integer` or
+  `number` variable takes whole numbers of at most 12 digits, in the grid and in
+  the value prompt; a decimal point is no longer accepted.
 - **The grid redraws from the top after a sync.** Once `s` finishes and the
   reader presses ⏎, the sync's output is wiped and the grid is drawn again from
   the first line, instead of painting over the sync's output.

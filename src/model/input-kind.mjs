@@ -133,18 +133,24 @@ export function resolveInputs(ctx, declarations) {
   );
 }
 
-/** Whether `value` may be submitted for a numeric input. Empty goes to the caller. */
-export function numberComplete(value, integer) {
+/** The most digits a number takes; the sign does not count. */
+export const MAX_NUMBER_DIGITS = 12;
+
+/**
+ * Whether `value` may be submitted for a numeric input: a whole number of at
+ * most `MAX_NUMBER_DIGITS` digits. Empty goes to the caller.
+ */
+export function numberComplete(value) {
   if (value === '') return true;
-  return (integer ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(value);
+  return (
+    /^-?\d+$/.test(value) && value.replace('-', '').length <= MAX_NUMBER_DIGITS
+  );
 }
 
 /** Whether `char` may be appended to a partly typed number. */
-export function numberAccepts(value, char, integer) {
-  if (/^\d$/.test(char)) return true;
-  if (char === '-') return value === '';
-  if (char === '.') {
-    return !integer && /\d$/.test(value) && !value.includes('.');
+export function numberAccepts(value, char) {
+  if (/^\d$/.test(char)) {
+    return value.replace('-', '').length < MAX_NUMBER_DIGITS;
   }
-  return false;
+  return char === '-' && value === '';
 }

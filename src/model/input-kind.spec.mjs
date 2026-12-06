@@ -276,23 +276,29 @@ describe('resolveInputs', () => {
 });
 
 describe('numberAccepts and numberComplete', () => {
-  it('accepts digits, a leading minus and one decimal point after a digit', () => {
-    expect(numberAccepts('', '5', true)).toBe(true);
-    expect(numberAccepts('', '-', true)).toBe(true);
-    expect(numberAccepts('5', '-', true)).toBe(false);
-    expect(numberAccepts('', '.', false)).toBe(false);
-    expect(numberAccepts('1', '.', false)).toBe(true);
-    expect(numberAccepts('1.5', '.', false)).toBe(false);
-    expect(numberAccepts('1', '.', true)).toBe(false);
-    expect(numberAccepts('1', 'a', true)).toBe(false);
+  it('accepts digits and a leading minus, never a decimal point', () => {
+    expect(numberAccepts('', '5')).toBe(true);
+    expect(numberAccepts('', '-')).toBe(true);
+    expect(numberAccepts('5', '-')).toBe(false);
+    expect(numberAccepts('', '.')).toBe(false);
+    expect(numberAccepts('1', '.')).toBe(false);
+    expect(numberAccepts('1', 'a')).toBe(false);
   });
 
-  it('completes on empty, whole numbers and decimals only', () => {
-    expect(numberComplete('', true)).toBe(true);
-    expect(numberComplete('-', true)).toBe(false);
-    expect(numberComplete('-7', true)).toBe(true);
-    expect(numberComplete('1.', false)).toBe(false);
-    expect(numberComplete('1.5', false)).toBe(true);
-    expect(numberComplete('1.5', true)).toBe(false);
+  it('stops at 12 digits, not counting the sign', () => {
+    expect(numberAccepts('12345678901', '2')).toBe(true);
+    expect(numberAccepts('123456789012', '3')).toBe(false);
+    expect(numberAccepts('-12345678901', '2')).toBe(true);
+    expect(numberAccepts('-123456789012', '3')).toBe(false);
+  });
+
+  it('completes on empty and whole numbers of up to 12 digits only', () => {
+    expect(numberComplete('')).toBe(true);
+    expect(numberComplete('-')).toBe(false);
+    expect(numberComplete('-7')).toBe(true);
+    expect(numberComplete('123456789012')).toBe(true);
+    expect(numberComplete('1234567890123')).toBe(false);
+    expect(numberComplete('1.')).toBe(false);
+    expect(numberComplete('1.5')).toBe(false);
   });
 });

@@ -201,22 +201,25 @@ describe('readValue', () => {
       await expect(readValue('> ', INTEGER, tty)).resolves.toBe('-5');
     });
 
-    it('allows one decimal point for a number and none for an integer', async () => {
+    it('takes no decimal point, for an integer or a number', async () => {
       await expect(
-        readValue('> ', NUMBER, fakeTty(['1.5.2', '\r'])),
-      ).resolves.toBe('1.52');
+        readValue('> ', NUMBER, fakeTty(['1.5', '\r'])),
+      ).resolves.toBe('15');
       await expect(
         readValue('> ', INTEGER, fakeTty(['1.5', '\r'])),
       ).resolves.toBe('15');
     });
 
-    it('does not resolve on Enter while the value is only "-" or ends in "."', async () => {
+    it('stops at 12 digits', async () => {
+      await expect(
+        readValue('> ', INTEGER, fakeTty(['1234567890123', '\r'])),
+      ).resolves.toBe('123456789012');
+    });
+
+    it('does not resolve on Enter while the value is only "-"', async () => {
       await expect(
         readValue('> ', INTEGER, fakeTty(['-', '\r', '7', '\r'])),
       ).resolves.toBe('-7');
-      await expect(
-        readValue('> ', NUMBER, fakeTty(['1.', '\r', '5', '\r'])),
-      ).resolves.toBe('1.5');
     });
 
     it('resolves an empty value, so the caller can refuse it', async () => {

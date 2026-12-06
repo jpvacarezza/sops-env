@@ -30,6 +30,7 @@ export {
 } from './shell-layout.mjs';
 export {
   CELL_ACTIONS,
+  actionsOf,
   CELL_STATUS,
   CELL_NOTICE,
   cellMenu,
