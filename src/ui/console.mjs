@@ -41,8 +41,6 @@ import {
   renderShell,
   selectedIndex,
   visibleRows,
-  CELL_NOTICE,
-  cellMenu,
 } from './shell.mjs';
 
 export const usage = (ctx) => `Usage: sops-env [environment...]
@@ -240,15 +238,7 @@ function applyWrite(ctx, target, { screen, session, quiet = false } = {}) {
     }
   }
 
-  const changed = applied.length > 0;
-  const wrote = applied.some((entry) => entry.changed);
-  const notice = wrote
-    ? target.mode === 'unset'
-      ? CELL_NOTICE.cleared
-      : CELL_NOTICE.set
-    : CELL_NOTICE.unchanged;
-
-  return { changed, notice };
+  return { changed: applied.length > 0, notice: null };
 }
 
 export async function run(
@@ -359,11 +349,11 @@ export async function run(
   };
 
   /**
-   * Report a write inside the modal. A saved value closes it; a cleared one
-   * reopens the editor on what the store holds now; a failed one keeps what was
-   * typed, with the reason.
+   * Report a write inside the modal. A write that went through closes it, with
+   * nothing said, even when the store already held that value; a failed one
+   * keeps what was typed, with the reason.
    */
-  const reportMenu = (result, { kind, row, environment }) => {
+  const reportMenu = (result) => {
     if (result.changed) reload();
     if (result.alert) {
       state = { ...state, alert: result.alert };
@@ -371,14 +361,9 @@ export async function run(
       return;
     }
     if (state.menu) {
-      const saved = result.changed && kind === 'write';
       state = {
         ...state,
-        menu: saved
-          ? null
-          : result.changed
-            ? cellMenu(state, cellValue(environment, row), result.notice)
-            : { ...state.menu, notice: result.notice },
+        menu: result.notice ? { ...state.menu, notice: result.notice } : null,
       };
     }
     paint();
@@ -508,15 +493,7 @@ export async function run(
     }
 
     if (effect.kind === 'copy') {
-      const lookup = lookups[effect.environment];
-      const value = lookup?.(effect.row.scope, effect.row.key);
-      const notice =
-        value === undefined ? CELL_NOTICE.noCopy : CELL_NOTICE.copied;
-      if (value !== undefined) copyToClipboard(value, { output });
-      state = {
-        ...state,
-        menu: state.menu ? { ...state.menu, notice } : state.menu,
-      };
+      copyToClipboard(effect.value, { output });
       paint();
       continue;
     }

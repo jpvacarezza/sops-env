@@ -7,7 +7,7 @@ import { columnWidths, split } from './shell-layout.mjs';
 
 export const SEVERITY_RANK = { error: 2, warn: 1 };
 
-/** What the cell modal offers below the value editor, in the order drawn. */
+/** What the cell modal can offer below the value editor, in the order drawn. */
 export const CELL_ACTIONS = [
   { id: 'clear', label: 'Clear value' },
   { id: 'copy', label: 'Copy value' },
@@ -28,11 +28,6 @@ export const CELL_NOTICE = {
   unreadable: 'No key for this environment, so the value cannot be read.',
   notAnOption: 'The current value is not one of the options.',
   empty: 'Empty value; nothing written.',
-  set: 'Set.',
-  cleared: 'Cleared.',
-  unchanged: 'Nothing changed.',
-  copied: 'Copied.',
-  noCopy: 'No readable value to copy.',
 };
 
 /** Whether the modal has a value editor: not when the type conflicts or no key reads it. */
@@ -402,7 +397,8 @@ function reduceMenu(state, key) {
   const { menu } = state;
   const editing = menu.focus === 'editor' && hasEditor(menu);
   // The slots focus can sit on, in order: the editor (if any), then the actions.
-  const slots = (hasEditor(menu) ? 1 : 0) + CELL_ACTIONS.length;
+  const actions = actionsOf(state);
+  const slots = (hasEditor(menu) ? 1 : 0) + actions.length;
   const offset = hasEditor(menu) ? 1 : 0;
   const slot = editing ? 0 : menu.selected + offset;
   const focusSlot = (next) => {
@@ -451,20 +447,27 @@ function reduceMenu(state, key) {
     case 'down':
       return step(1);
     case 'enter': {
-      const action = CELL_ACTIONS[menu.selected];
+      const action = actions[menu.selected];
       const row = selectedRow(state);
       const environment = state.environments[state.cursor];
-      // The modal already says the cell is empty; a second line under the frozen
-      // grid was the same fact off the dialog.
-      if (!row.cells[environment]?.present) return { state, effect: null };
+      const closed = { ...state, menu: null };
+
+      // Copy takes what is in the editor, typed or loaded, so it works before
+      // anything is stored. An empty editor has nothing to copy.
+      if (action.id === 'copy') {
+        return {
+          state: closed,
+          effect: menu.draft ? { kind: 'copy', value: menu.draft } : null,
+        };
+      }
+      // Clear drops what is being typed with the modal, and also the stored
+      // value when there is one.
+      if (!row.cells[environment]?.present)
+        return { state: closed, effect: null };
 
       return {
         state: { ...state, menu: { ...menu, notice: null } },
-        effect: {
-          kind: action.id === 'clear' ? 'unset' : 'copy',
-          row,
-          environment,
-        },
+        effect: { kind: 'unset', row, environment },
       };
     }
     case 'char':
@@ -481,6 +484,13 @@ function reduceMenu(state, key) {
 function optionsOf(state) {
   const { input } = inputOf(state);
   return input.kind === 'choice' ? input.options : [];
+}
+
+/** The actions this cell's modal shows: a choice cannot be copied, only cleared. */
+export function actionsOf(state) {
+  return inputOf(state).input?.kind === 'choice'
+    ? CELL_ACTIONS.filter((action) => action.id !== 'copy')
+    : CELL_ACTIONS;
 }
 
 function inputOf(state) {
@@ -541,7 +551,7 @@ function reduceEditor(state, key, step) {
       return step(1);
     case 'enter':
       if (draft === '') return refuse(CELL_NOTICE.empty);
-      if (input.kind === 'number' && !numberComplete(draft, input.integer)) {
+      if (input.kind === 'number' && !numberComplete(draft)) {
         return refuse(CELL_NOTICE.badNumber);
       }
       return commit(draft);
@@ -554,10 +564,7 @@ function reduceEditor(state, key, step) {
       if (input.kind === 'number') return { state, effect: null };
       return edit({ draft: `${draft} ` });
     case 'char':
-      if (
-        input.kind === 'number' &&
-        !numberAccepts(draft, key.char, input.integer)
-      ) {
+      if (input.kind === 'number' && !numberAccepts(draft, key.char)) {
         return { state, effect: null };
       }
       return edit({ draft: `${draft}${key.char}` });

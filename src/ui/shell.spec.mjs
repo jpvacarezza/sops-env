@@ -6,6 +6,7 @@ import { registryCtx } from '../../test/helpers/ctx.mjs';
 import {
   buildRows,
   CELL_ACTIONS,
+  actionsOf,
   CELL_NOTICE,
   CELL_STATUS,
   colorSupport,
@@ -472,16 +473,39 @@ describe('opening and editing', () => {
     });
 
     const copied = press(press(onClear, 'down').state, 'enter');
-    expect(copied.effect).toMatchObject({ kind: 'copy', environment: 'local' });
-    expect(copied.state.menu).toMatchObject({ focus: 'actions', selected: 1 });
+    expect(copied.effect).toEqual({ kind: 'copy', value: 'old' });
+    expect(copied.state.menu).toBeNull();
   });
 
-  it('keeps the modal open when the cell is empty, instead of writing below', () => {
-    const opened = press(press(inPane(), 'down').state, 'enter').state;
-    const onClear = press(opened, 'tab').state;
+  describe('on a cell that is not set', () => {
+    const unset = () => press(press(inPane(), 'down').state, 'enter').state;
 
-    expect(press(onClear, 'enter')).toEqual({ state: onClear, effect: null });
-    expect(press(press(onClear, 'down').state, 'enter').effect).toBeNull();
+    it('Clear closes the modal and drops what was typed', () => {
+      const typed = chars(unset(), '7').state;
+      const onClear = press(typed, 'tab').state;
+
+      expect(press(onClear, 'enter')).toEqual({
+        state: { ...onClear, menu: null },
+        effect: null,
+      });
+    });
+
+    it('Copy takes what was typed and closes the modal', () => {
+      const typed = chars(chars(unset(), '4').state, '2').state;
+      const onCopy = press(press(typed, 'tab').state, 'down').state;
+      const copied = press(onCopy, 'enter');
+
+      expect(copied.effect).toEqual({ kind: 'copy', value: '42' });
+      expect(copied.state.menu).toBeNull();
+    });
+
+    it('Copy with an empty editor closes without copying', () => {
+      const onCopy = press(press(unset(), 'tab').state, 'down').state;
+      const copied = press(onCopy, 'enter');
+
+      expect(copied.effect).toBeNull();
+      expect(copied.state.menu).toBeNull();
+    });
   });
 
   it('names the environment the pane cursor is on, not the first one', () => {
@@ -2261,13 +2285,13 @@ describe('renderShell', () => {
     expect(joined).not.toContain('…');
   });
 
-  it('prints set/clear/copy results inside the menu, and keeps the key hints', () => {
+  it('prints a notice inside the menu, and keeps the key hints', () => {
     const opened = {
       ...press(press(tall(), 'right').state, 'enter').state,
       menu: {
         focus: 'actions',
         selected: 1,
-        notice: CELL_NOTICE.copied,
+        notice: CELL_NOTICE.empty,
         draft: 'old',
         original: 'old',
       },
@@ -2276,9 +2300,8 @@ describe('renderShell', () => {
       '\n',
     );
 
-    expect(joined).toContain(CELL_NOTICE.copied);
+    expect(joined).toContain(CELL_NOTICE.empty);
     expect(joined).toContain('↑↓ choose');
-    expect(joined).not.toContain('Copied api.');
   });
 
   it('draws the editor under the status, and its hint', () => {
@@ -2366,13 +2389,11 @@ describe('typed values in the cell menu', () => {
       expect(last.menu).toMatchObject({ draft: 'false', pick: 1 });
 
       const onClear = press(last, 'down').state;
-      const onCopy = press(onClear, 'down').state;
       expect(onClear.menu).toMatchObject({ focus: 'actions', selected: 0 });
-      expect(onCopy.menu).toMatchObject({ focus: 'actions', selected: 1 });
-      expect(press(onCopy, 'down').state.menu).toMatchObject({ selected: 1 });
+      expect(press(onClear, 'down').state.menu).toMatchObject({ selected: 0 });
 
       // Back up lands on the last option, and the way on up reaches the first.
-      const back = press(press(onCopy, 'up').state, 'up').state;
+      const back = press(onClear, 'up').state;
       expect(back.menu).toMatchObject({
         focus: 'editor',
         pick: 1,
@@ -2424,10 +2445,16 @@ describe('typed values in the cell menu', () => {
       expect(type(prompt(INTEGER, ''), '1a2').menu.draft).toBe('12');
     });
 
-    it('takes a minus only first, and a decimal point only for a number', () => {
+    it('takes a minus only first, and no decimal point', () => {
       expect(type(prompt(INTEGER, ''), '-5-').menu.draft).toBe('-5');
       expect(type(prompt(INTEGER, ''), '1.5').menu.draft).toBe('15');
-      expect(type(prompt(NUMBER, ''), '1.5.2').menu.draft).toBe('1.52');
+      expect(type(prompt(NUMBER, ''), '1.5').menu.draft).toBe('15');
+    });
+
+    it('stops at 12 digits', () => {
+      expect(type(prompt(INTEGER, ''), '1234567890123').menu.draft).toBe(
+        '123456789012',
+      );
     });
 
     it('does not write a partial number, and says so', () => {
@@ -2447,6 +2474,28 @@ describe('typed values in the cell menu', () => {
         kind: 'write',
         value: '42',
       });
+    });
+  });
+
+  describe('the actions', () => {
+    it('offer Clear and Copy for text and numbers', () => {
+      for (const input of [{ kind: 'text' }, INTEGER, NUMBER]) {
+        expect(actionsOf(prompt(input, 'old')).map((a) => a.id)).toEqual([
+          'clear',
+          'copy',
+        ]);
+      }
+    });
+
+    it('offer only Clear for a choice', () => {
+      const opened = prompt(BOOLEAN, 'true');
+
+      expect(actionsOf(opened).map((a) => a.id)).toEqual(['clear']);
+      const joined = renderShell(opened, { columns: 140, colors: false }).join(
+        '\n',
+      );
+      expect(joined).toContain('Clear value');
+      expect(joined).not.toContain('Copy value');
     });
   });
 

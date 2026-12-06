@@ -185,7 +185,7 @@ export function readValue(
         }
 
         if (key.name === 'enter') {
-          if (kind.kind === 'number' && !numberComplete(value, kind.integer)) {
+          if (kind.kind === 'number' && !numberComplete(value)) {
             continue;
           }
           finish(value);
@@ -208,10 +208,7 @@ export function readValue(
         // for them. `decodeKeys` has already made sure their bytes cannot arrive
         // here as characters.
         if (key.name !== 'char' && key.name !== 'space') continue;
-        if (
-          kind.kind === 'number' &&
-          !numberAccepts(value, key.char, kind.integer)
-        ) {
+        if (kind.kind === 'number' && !numberAccepts(value, key.char)) {
           continue;
         }
 

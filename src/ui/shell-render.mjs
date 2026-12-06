@@ -5,7 +5,7 @@
 import { MARKS, cellMarker, schemaMarker } from '../commands/list.mjs';
 import { describeConflict, describeInput } from '../model/input-kind.mjs';
 import {
-  CELL_ACTIONS,
+  actionsOf,
   CELL_STATUS,
   SEVERITY_RANK,
   destinations,
@@ -905,7 +905,7 @@ function renderCellMenu(state, row, { columns, colors }) {
     ),
     ...(editor && options.length === 0 ? [option(shown, inEditor)] : []),
     ...(notice || editor ? [empty] : []),
-    ...CELL_ACTIONS.map((action, index) =>
+    ...actionsOf(state).map((action, index) =>
       option(action.label, !inEditor && index === state.menu.selected),
     ),
     empty,
