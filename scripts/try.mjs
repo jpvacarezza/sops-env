@@ -4,10 +4,10 @@
 // A copy, not the fixture itself: the grid refuses to write into a dirty store, and
 // every edit would otherwise leave the repository's ciphertext modified. The copy is
 // a fresh git repository with one commit, so the store starts clean, and it is
-// deleted when the CLI exits. The fixture's provider variables have generic
-// `EXAMPLE_*` names, so no token in your shell can reach a real platform from here.
+// deleted when the CLI exits. In the copy, every destination uses the fake provider
+// in scripts/try/provider.mjs, so `sync` never reaches Vercel or Railway.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,18 @@ try {
   cpSync(fileURLToPath(new URL('project/', fixtures)), project, {
     recursive: true,
   });
+  renameSync(
+    join(project, 'secrets.config.mjs'),
+    join(project, 'secrets.fixture.mjs'),
+  );
+  cpSync(
+    fileURLToPath(new URL('try/config.mjs', import.meta.url)),
+    join(project, 'secrets.config.mjs'),
+  );
+  cpSync(
+    fileURLToPath(new URL('try/provider.mjs', import.meta.url)),
+    join(project, 'try-provider.mjs'),
+  );
   git('init', '-q');
   git('add', '-A');
   git('commit', '-q', '-m', 'fixture');
