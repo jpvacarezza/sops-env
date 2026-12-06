@@ -493,10 +493,7 @@ export async function run(
     }
 
     if (effect.kind === 'copy') {
-      const lookup = lookups[effect.environment];
-      const value = lookup?.(effect.row.scope, effect.row.key);
-      if (value !== undefined) copyToClipboard(value, { output });
-      state = { ...state, menu: null };
+      copyToClipboard(effect.value, { output });
       paint();
       continue;
     }

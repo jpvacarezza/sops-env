@@ -473,16 +473,39 @@ describe('opening and editing', () => {
     });
 
     const copied = press(press(onClear, 'down').state, 'enter');
-    expect(copied.effect).toMatchObject({ kind: 'copy', environment: 'local' });
-    expect(copied.state.menu).toMatchObject({ focus: 'actions', selected: 1 });
+    expect(copied.effect).toEqual({ kind: 'copy', value: 'old' });
+    expect(copied.state.menu).toBeNull();
   });
 
-  it('keeps the modal open when the cell is empty, instead of writing below', () => {
-    const opened = press(press(inPane(), 'down').state, 'enter').state;
-    const onClear = press(opened, 'tab').state;
+  describe('on a cell that is not set', () => {
+    const unset = () => press(press(inPane(), 'down').state, 'enter').state;
 
-    expect(press(onClear, 'enter')).toEqual({ state: onClear, effect: null });
-    expect(press(press(onClear, 'down').state, 'enter').effect).toBeNull();
+    it('Clear closes the modal and drops what was typed', () => {
+      const typed = chars(unset(), '7').state;
+      const onClear = press(typed, 'tab').state;
+
+      expect(press(onClear, 'enter')).toEqual({
+        state: { ...onClear, menu: null },
+        effect: null,
+      });
+    });
+
+    it('Copy takes what was typed and closes the modal', () => {
+      const typed = chars(chars(unset(), '4').state, '2').state;
+      const onCopy = press(press(typed, 'tab').state, 'down').state;
+      const copied = press(onCopy, 'enter');
+
+      expect(copied.effect).toEqual({ kind: 'copy', value: '42' });
+      expect(copied.state.menu).toBeNull();
+    });
+
+    it('Copy with an empty editor closes without copying', () => {
+      const onCopy = press(press(unset(), 'tab').state, 'down').state;
+      const copied = press(onCopy, 'enter');
+
+      expect(copied.effect).toBeNull();
+      expect(copied.state.menu).toBeNull();
+    });
   });
 
   it('names the environment the pane cursor is on, not the first one', () => {

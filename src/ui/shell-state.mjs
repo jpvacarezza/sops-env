@@ -450,17 +450,24 @@ function reduceMenu(state, key) {
       const action = actions[menu.selected];
       const row = selectedRow(state);
       const environment = state.environments[state.cursor];
-      // The modal already says the cell is empty; a second line under the frozen
-      // grid was the same fact off the dialog.
-      if (!row.cells[environment]?.present) return { state, effect: null };
+      const closed = { ...state, menu: null };
+
+      // Copy takes what is in the editor, typed or loaded, so it works before
+      // anything is stored. An empty editor has nothing to copy.
+      if (action.id === 'copy') {
+        return {
+          state: closed,
+          effect: menu.draft ? { kind: 'copy', value: menu.draft } : null,
+        };
+      }
+      // Clear drops what is being typed with the modal, and also the stored
+      // value when there is one.
+      if (!row.cells[environment]?.present)
+        return { state: closed, effect: null };
 
       return {
         state: { ...state, menu: { ...menu, notice: null } },
-        effect: {
-          kind: action.id === 'clear' ? 'unset' : 'copy',
-          row,
-          environment,
-        },
+        effect: { kind: 'unset', row, environment },
       };
     }
     case 'char':

@@ -3,8 +3,10 @@
 ## Unreleased
 
 - **Clear value and Copy value close the cell modal without a message.** Clear
-  empties the value and Copy puts it on the clipboard; neither prints "Cleared."
-  or "Copied." any more. Both close even when there was nothing to clear or copy.
+  drops what is in the editor and empties the stored value if there is one,
+  also on a cell that is not set yet. Copy puts what is in the editor, typed or
+  loaded, on the clipboard; with an empty editor it copies nothing. Neither
+  prints "Cleared." or "Copied.".
 - **A choice cannot be copied, and numbers are whole.** The cell modal of an
   `enum` or boolean variable offers only **Clear value**. An `integer` or
   `number` variable takes whole numbers of at most 12 digits, in the grid and in
