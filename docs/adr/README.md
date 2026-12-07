@@ -37,5 +37,6 @@ the end, `**Amended YYYY-MM-DD.** ...`, or a new ADR that supersedes it.
 - [0003 — Distribution by first-party git tag, not npm](./0003-distribution-by-git-tag.md)
 - [0004 — An explicit, frozen `ctx` and no singleton](./0004-explicit-frozen-ctx.md)
 - [0005 — Schema validation by external command, key names by JSON Schema](./0005-schema-validation-by-command.md)
+- [0006 — Releases are cut by one manual workflow run](./0006-manual-release-workflow.md)
 
 Design specs live in [../superpowers/](../superpowers/README.md).
