@@ -2,6 +2,11 @@
 // CHANGELOG's Unreleased section under it and bump package.json. `node:` only
 // (ADR-0001); not shipped, `files` in package.json does not list scripts/.
 
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
 const UNRELEASED = /^## Unreleased[ \t]*$/m;
 const BREAKING_SUBJECT = /^\w+(\([^)]*\))?!:/;
 const BREAKING_BODY = /^BREAKING[ -]CHANGE:/m;
@@ -58,4 +63,76 @@ export function bumpPackageVersion(packageJson, version) {
     throw new Error('package.json has no top-level "version"');
   }
   return packageJson.replace(field, `  "version": "${version}"`);
+}
+
+const git = (cwd, ...args) =>
+  execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+// Non-merge commits since the last v* tag (all of them when there is no tag).
+function commitsSinceLastTag(cwd) {
+  let range = 'HEAD';
+  try {
+    const tag = git(cwd, 'describe', '--tags', '--abbrev=0', '--match', 'v*');
+    range = `${tag.trim()}..HEAD`;
+  } catch {
+    // no tag yet
+  }
+  return git(cwd, 'log', '--no-merges', '--format=%s%x1f%b%x1e', range)
+    .split('\x1e')
+    .map((entry) => entry.replace(/^\n/, ''))
+    .filter((entry) => entry.trim() !== '')
+    .map((entry) => {
+      const [subject, body = ''] = entry.split('\x1f');
+      return { subject, body };
+    });
+}
+
+/**
+ * Computes the next release. Unless `dryRun`, writes package.json and
+ * CHANGELOG.md, commits them and creates the annotated tag; never pushes.
+ */
+export function release({
+  cwd,
+  dryRun,
+  date = new Date().toISOString().slice(0, 10),
+}) {
+  const packagePath = join(cwd, 'package.json');
+  const changelogPath = join(cwd, 'CHANGELOG.md');
+  const packageJson = readFileSync(packagePath, 'utf8');
+  const changelog = readFileSync(changelogPath, 'utf8');
+  if (!hasUnreleased(changelog)) throw new Error('nothing to release');
+
+  const current = JSON.parse(packageJson).version;
+  const level = decideBump(commitsSinceLastTag(cwd), current);
+  const version = applyBump(current, level);
+  const notes = unreleasedBody(changelog);
+
+  if (!dryRun) {
+    writeFileSync(packagePath, bumpPackageVersion(packageJson, version));
+    writeFileSync(changelogPath, rewriteChangelog(changelog, version, date));
+    git(cwd, 'add', 'package.json', 'CHANGELOG.md');
+    git(cwd, 'commit', '-m', `chore(release): v${version}`);
+    git(cwd, 'tag', '-a', `v${version}`, '-m', `v${version}`);
+  }
+  return { version, notes };
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    const { version, notes } = release({
+      cwd: process.cwd(),
+      dryRun: process.argv.includes('--dry-run'),
+    });
+    console.log(`v${version}\n\n${notes}`);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
 }
