@@ -1,0 +1,89 @@
+name: Cut release
+
+# Manual only: merging a PR never releases. Run it on main when a release is
+# wanted. `dry_run` (the default) prints the version and the notes and stops.
+# The tag is pushed with GITHUB_TOKEN, which triggers no workflow, so the
+# publisher (release.yml) is started explicitly with workflow_dispatch.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print the version and the notes
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-auto
+  cancel-in-progress: false
+
+jobs:
+  # Also the "nothing to release" gate: the script exits 1 when Unreleased is
+  # empty.
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Run this workflow on main, not ${GITHUB_REF_NAME}"
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Compute the version and the notes
+        run: |
+          set -euo pipefail
+          node scripts/release.mjs --dry-run | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  checks:
+    needs: preflight
+    if: ${{ !inputs.dry_run }}
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: checks
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - name: Bump, commit and tag
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          node scripts/release.mjs
+
+      # Abort before any push if the generated files are not formatted.
+      - name: Check the generated files
+        run: pnpm exec prettier --check package.json CHANGELOG.md
+
+      - name: Push the release commit and the tag
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          git push --atomic origin main "v${version}"
+
+      - name: Start the publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          gh workflow run release.yml --ref "v${version}"
