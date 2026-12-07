@@ -2,8 +2,10 @@ name: Cut release
 
 # Manual only: merging a PR never releases. Run it on main when a release is
 # wanted. `dry_run` (the default) prints the version and the notes and stops.
-# The tag is pushed with GITHUB_TOKEN, which triggers no workflow, so the
-# publisher (release.yml) is started explicitly with workflow_dispatch.
+# main is protected by a ruleset (PR and status checks required, no bypass for
+# GITHUB_TOKEN), so the release commit and tag are pushed with a short-lived
+# token of a GitHub App that is a bypass actor of that ruleset. A tag pushed
+# with an App token triggers release.yml, the publisher, by itself.
 on:
   workflow_dispatch:
     inputs:
@@ -13,8 +15,7 @@ on:
         default: true
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 concurrency:
   group: release-auto
@@ -57,9 +58,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Repository-scoped, Contents: write only, revoked when the job ends.
+      - id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
 
       - uses: ./.github/actions/setup-pnpm
 
@@ -79,11 +89,3 @@ jobs:
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
           git push --atomic origin main "v${version}"
-
-      - name: Start the publisher
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
-          gh workflow run release.yml --ref "v${version}"

@@ -41,3 +41,16 @@ dry_run=false`.
 - The CHANGELOG stays hand-written; only the heading and the empty Unreleased
   section are generated.
 - Amends ADR-0003: the tag is now created by a workflow, not by hand.
+
+**Amended 2026-12-07.** `main` is protected by the `protect-main` ruleset (pull
+request and the `test`, `test-windows`, `security` and `commitlint` checks
+required, no bypass). `GITHUB_TOKEN` cannot be a bypass actor, so the first
+real run was rejected at the push. The release commit and the tag are now
+pushed with a short-lived token of a GitHub App (repository variable
+`RELEASE_APP_ID`, secret `RELEASE_APP_PRIVATE_KEY`), minted in the job with
+`actions/create-github-app-token`, scoped to this repository and to
+`Contents: write`, and listed as a bypass actor of `protect-main`. This
+replaces "no PAT or app secret" above. A tag pushed with an App token triggers
+`release.yml` by itself, so the explicit `workflow_dispatch` step is gone; the
+trigger stays for a manual re-run. The workflow's own `GITHUB_TOKEN` is
+read-only.
