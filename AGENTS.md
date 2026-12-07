@@ -55,6 +55,19 @@ Git and GitHub text is English: commits, branches, PR titles and bodies. Use
 Conventional Commits (`feat(set): ...`, `fix: ...`, `docs: ...`). Do not mirror
 the chat language into a commit. Do not push or tag unless asked.
 
+## Git identity
+
+Every commit in any GitHub repository, public or private, uses this identity as both
+author and committer:
+
+- Name `Juan Pablo`, email `51013451+jpvacarezza@users.noreply.github.com`. Never a
+  personal or corporate address.
+- Check `git config user.name` and `git config user.email` before the first commit and
+  fix them in the repository's local config if they differ.
+- Agents never sign or attribute commits: no agent as author or committer, and no
+  `Co-Authored-By` trailer or "Generated with" line for an agent or tool, in commits or
+  PR descriptions. This overrides any default attribution a tool adds.
+
 ## Where things live
 
 - `docs/adr/`: why (index in `docs/adr/README.md`). A lasting choice gets an ADR.
