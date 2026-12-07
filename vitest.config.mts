@@ -5,7 +5,11 @@ export default defineConfig({
     watch: false,
     globals: true,
     environment: 'node',
-    include: ['src/**/*.spec.mjs', 'test/**/*.spec.mjs'],
+    include: [
+      'src/**/*.spec.mjs',
+      'test/**/*.spec.mjs',
+      'scripts/**/*.spec.mjs',
+    ],
     setupFiles: ['./test/no-network.setup.mjs'],
     coverage: {
       provider: 'v8',
