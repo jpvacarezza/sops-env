@@ -37,3 +37,7 @@ release, for a tool whose consumers are all owned by one person.
   unfrozen lockfile.
 - Making the repository private, or accepting a third-party git dependency,
   needs a new ADR.
+
+**Amended 2026-12-06.** A workflow now creates the tag: "Cut release" bumps the
+version, tags and starts `release.yml`, which still publishes (ADR-0006). The
+rest of this decision stands.
