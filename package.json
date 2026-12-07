@@ -1,6 +1,6 @@
 {
   "name": "sops-env",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "SOPS + age secrets CLI: a scope registry in a config file, projections per app, a navigable grid, Vercel and Railway sync.",
   "license": "MIT",
   "type": "module",

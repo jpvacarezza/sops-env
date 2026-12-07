@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.4.0 — 2026-12-07
+
 - **Clear value and Copy value close the cell modal without a message.** Clear
   drops what is in the editor and empties the stored value if there is one,
   also on a cell that is not set yet. Copy puts what is in the editor, typed or
